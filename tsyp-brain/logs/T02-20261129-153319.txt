@@ -1,0 +1,81 @@
+T02  Traffic accident: dispatch medical
+====================================================================================================
+Result: PASS   source: mock   simulated: 900.0 s
+
+A severe crash at camera z1-tc1: its flow collapses while the zone's emergency calls surge (Triplet C T2).
+
+EXPECTED
+  twin: z1-tc1 flow drops, z1-ec1 calls >= 6; the accident resolves after the dispatch.
+  brain: Emergency sees the call surge, asks transportation for camera evidence (A2A road_status), finds
+    z1-tc1 collapsed and dispatches medical_emergency to zone-1; transportation keeps the zone's other camera
+    on green wave.
+
+CHECKS
+  [ok] twin tool dispatch zone zone-1 state medical_emergency -> Twin received dispatch zone-1
+    medical_emergency (executed True)
+  [ok] record kind a2a contains road_status completed: z1-tc1 -> A2A transportation → emergency: road_status
+    completed: z1-tc1 below 50% of normal flow
+  [ok] situation axis emergency kind accident -> Opened [emergency] Accident in zone-1 (alert)
+  [ok] journal event event_resolved contains dispatch: -> {"ts": "2026-10-17T12:12:41Z", "event":
+    "event_resolved", "event_id": "ev-001", "type": "traffic_accident", "zone_id": "zone-1", "resolved_by":
+    "dispatch:disp-000002"}
+  [ok] no_twin tool dispatch zone zone-2 -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-1 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: z1-tc1 below 50% of normal flow
+  a2a       A2A emergency → transportation: green_wave (zone zone-1) because medical emergency responders on
+    their way to zone-1: keep its roads flowing
+  situation Opened [emergency] Accident in zone-1 (alert)
+  decision  [emergency] Accident in zone-1: 11 emergency calls/min and the traffic collapsed at z1-tc1 4
+    veh/min (normal 28)
+  situation Opened [transportation] Green wave in zone-1 (info)
+  decision  [transportation] Green wave in zone-1: emergency asks (A2A): medical emergency responders on their
+    way to zone-1: keep its roads flowing
+  action    [emergency] dispatch: zone-1 medical_emergency because 11 emergency calls/min and the traffic
+    collapsed at z1-tc1 4 veh/min (normal 28): send medical emergency responders to zone-1
+  action    [transportation] set_signal_plan: z1-tc2 green_wave because medical emergency responders on their
+    way to zone-1: keep its roads flowing: green wave at z1-tc2
+  a2a       A2A transportation → emergency: green_wave completed: Twin applied z1-tc2 green_wave: {'status':
+    'ok', 'device_id': 'z1-tc2', 'signal_plan': 'green_wave'}
+  a2a       A2A emergency → transportation: end_green_wave (zone zone-1) because accident in zone-1 cleared
+  a2a       A2A transportation → emergency: end_green_wave completed: zone-1 signals back to normal
+  situation Closed [emergency] Accident in zone-1 (resolved, alert)
+  decision  [emergency] Accident in zone-1: z1-ec1 back to 2 calls/min -> situation closed
+  situation Closed [transportation] Green wave in zone-1 (resolved, info)
+  decision  [transportation] Green wave in zone-1: emergency: accident in zone-1 cleared
+  action    [transportation] set_signal_plan: z1-tc2 normal because accident in zone-1 cleared: z1-tc2 back to
+    its normal plan
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:07:42Z event=command tool=dispatch caller=brain executed=True
+    incident_type=medical_emergency zone_id=zone-1 dispatch_id=disp-000002
+  ts=2026-10-17T12:07:42Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:12:41Z event=event_resolved event_id=ev-001 type=traffic_accident zone_id=zone-1
+    resolved_by=dispatch:disp-000002
+  ts=2026-10-17T12:13:28Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=normal
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        5 decision(s),   1 command(s),  0 refused
+  transportation   2 decision(s),   2 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T02-20261129-153319.jsonl

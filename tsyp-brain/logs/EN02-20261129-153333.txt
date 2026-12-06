@@ -1,0 +1,88 @@
+EN02  Never cut a running flood pump
+====================================================================================================
+Result: PASS   source: mock   simulated: 1900.0 s
+
+A storm floods zone-2, then its substation overloads.
+
+EXPECTED
+  brain: Emergency opens the valves; energy then transfers zone-2 to grid_b instead of shedding (its drainage
+    pumps).
+
+CHECKS
+  [ok] twin tool set_valve device z2-wl1 state open -> Twin received set_valve z2-wl1 open (executed True)
+  [ok] twin tool switch_grid device z2-pl1 state grid_b -> Twin received switch_grid z2-pl1 grid_b (executed
+    True)
+  [ok] no_twin tool switch_grid device z2-pl1 state shed -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Flood in zone-2 (alert)
+  decision  [emergency] Flood in zone-2: both water sensors of zone-2 above 7 m and rising for 3 readings
+    (z2-wl1 7.30 m, z2-wl2 7.01 m, 0.29 m apart)
+  action    [emergency] set_valve: z2-wl1 open because both water sensors of zone-2 above 7 m and rising for 3
+    readings (z2-wl1 7.30 m, z2-wl2 7.01 m, 0.29 m apart): open the drainage valve at z2-wl1
+  action    [emergency] set_valve: z2-wl2 open because both water sensors of zone-2 above 7 m and rising for 3
+    readings (z2-wl1 7.30 m, z2-wl2 7.01 m, 0.29 m apart): open the drainage valve at z2-wl2
+  situation Opened [energy] Substation overload in zone-2 (alert)
+  decision  [energy] Substation overload in zone-2: z2-pl1 at 104.3 MW and rising: load trend reaches 117 MW
+    in 45 s (lower band 116 MW), above 114 MW (blackout risk)
+  action    [energy] switch_grid: z2-pl1 grid_b because z2-pl1 at 104.3 MW and rising: load trend reaches 117
+    MW in 45 s (lower band 116 MW), above 114 MW (blackout risk): active flood in zone-2: its drainage pumps
+    keep power, transfer to grid_b instead of shedding
+  situation Closed [energy] Substation overload in zone-2 (resolved, alert)
+  decision  [energy] Substation overload in zone-2: z2-pl1 back to 89 MW (below 90 MW) on grid_b
+  action    [energy] switch_grid: z2-pl1 grid_a because z2-pl1 back to 89 MW (below 90 MW) on grid_b: z2-pl1
+    back to grid_a
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-1 (watch)
+  situation Closed [emergency] Flood in zone-2 (resolved, alert)
+  decision  [emergency] Flood in zone-2: z2-wl1 5.99 m and z2-wl2 5.78 m, both below 6 m
+  action    [emergency] set_valve: z2-wl1 half because water back below 6 m: z2-wl1 valve back to half
+  action    [emergency] set_valve: z2-wl2 half because water back below 6 m: z2-wl2 valve back to half
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=open
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=open
+  ts=2026-10-17T12:26:56Z event=event_resolved event_id=ev-002 type=grid_overload zone_id=zone-2
+    resolved_by=actuation:switch_grid
+  ts=2026-10-17T12:26:56Z event=command tool=switch_grid caller=brain executed=True device_id=z2-pl1
+    target_state=grid_b
+  ts=2026-10-17T12:28:48Z event=command tool=switch_grid caller=brain executed=True device_id=z2-pl1
+    target_state=grid_a
+  ts=2026-10-17T12:35:59Z event=event_resolved event_id=ev-001 type=rain_storm zone_id=zone-2
+    resolved_by=expired
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=half
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=half
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        7 decision(s),   4 command(s),  0 refused
+  energy           2 decision(s),   2 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): EN02-20261129-153333.jsonl

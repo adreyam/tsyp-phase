@@ -1,0 +1,58 @@
+SY03  An actuator channel fails
+====================================================================================================
+Result: PASS   source: mock   simulated: 500.0 s
+
+The Brain's actuator channel fails while z3-pl1 overloads.
+
+EXPECTED
+  brain: The shed is refused on the channel; the refusal is logged and published as a 'refused' decision.
+
+CHECKS
+  [ok] feedback_refused  -> Twin refused z3-pl1 shed: z3-pl1 did not answer (actuator channel fault injected
+    by the Test Book)
+  [ok] decision status refused tool switch_grid -> brain.decisions refused: switch_grid z3-pl1
+    {"target_state": "shed"}
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  situation Opened [energy] Substation overload in zone-3 (alert)
+  decision  [energy] Substation overload in zone-3: z3-pl1 at 107.2 MW and rising: load trend reaches 118 MW
+    in 45 s (lower band 115 MW), above 114 MW (blackout risk)
+  action    [energy] switch_grid: z3-pl1 shed because z3-pl1 at 107.2 MW and rising: load trend reaches 118 MW
+    in 45 s (lower band 115 MW), above 114 MW (blackout risk): shed non-critical load at z3-pl1
+  feedback  Twin refused z3-pl1 shed: z3-pl1 did not answer (actuator channel fault injected by the Test Book)
+  situation Closed [energy] Substation overload in zone-3 (resolved, alert)
+  decision  [energy] Substation overload in zone-3: z3-pl1 back to 87 MW (below 90 MW) on shed
+  action    [energy] switch_grid: z3-pl1 grid_a because z3-pl1 back to 87 MW (below 90 MW) on shed: z3-pl1
+    back to grid_a
+  feedback  Twin refused z3-pl1 grid_a: z3-pl1 did not answer (actuator channel fault injected by the Test
+    Book)
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 7 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:08:08Z event=event_escalated event_id=ev-001 action=escalated to=blackout
+  ts=2026-10-17T12:12:39Z event=event_resolved event_id=ev-001 type=grid_overload zone_id=zone-3
+    resolved_by=expired
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        4 decision(s),   0 command(s),  0 refused
+  energy           2 decision(s),   2 command(s),  2 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): SY03-20261129-152858.jsonl

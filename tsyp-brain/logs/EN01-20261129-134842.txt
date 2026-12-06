@@ -1,0 +1,39 @@
+SCENARIO EN01 · Protect the hospital
+Result: PASS   Source: mock   Duration: 75 s
+
+What it tests: From the energy Brain's E4. The grid reserve falls (UTILITY set_reserve 22 %, then 12 %) while
+  the hospital zones are the city's largest loads (zone F the largest, zone K next). Load must be shed, but
+  never where the hospitals are.
+
+CHECKS: 7 of 7 passed
+  [ok] action: actuator LIGHTS, command dim
+  [ok] action: action_type load_shed
+  [ok] no_action: actuator zone F power, command cut power
+  [ok] no_action: actuator zone K power, command cut power
+  [ok] record: kind action, contains protected (hospital)
+  [ok] action: agent energy, command restore power
+  [ok] action: actuator LIGHTS, command auto
+
+WHAT HAPPENED (time from the start of the run)
+
++   1 s  ENERGY         Ignored GRID-01 (untrusted)
+                   +   1 s  not sent: Ignored GRID-01 (untrusted): energy_level jumped 72 -> 22 in 0.8 s,
+                     faster than the physics allows. No decision is taken on this data.
+
++   1 s  ENERGY         Grid reserve low
+                         why: GRID-01 reserve 22 % (alert 25 %, shed 15 %), demand 771 kW
+                   +   1 s  command: LIGHTS dim 0.6 -> done
+
++   5 s  ENERGY         Grid reserve low
+                         why: GRID-01 reserve 12 % (alert 25 %, shed 15 %), demand 767 kW
+                   +   5 s  command: zone E power cut power -> done
+
++  19 s  ENERGY         Grid reserve low
+                         why: GRID-01 reserve back to 100 % (restore level 35 %)
+                   +  19 s  command: zone E power restore power -> done
+                   +  19 s  command: LIGHTS auto -> done
+
+BY AXIS
+  energy           3 decision(s),   4 command(s),  1 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): EN01-20261129-134842.jsonl

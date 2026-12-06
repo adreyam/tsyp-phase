@@ -1,0 +1,41 @@
+T07  Stuck air sensor
+====================================================================================================
+Result: PASS   source: mock   simulated: 600.0 s
+
+Air sensor z4-aq1 freezes at exactly 42.00 (Triplet C T7).
+
+EXPECTED
+  guardian: Isolates z4-aq1 after repeated identical readings.
+  brain: Ignores the isolated sensor; no command.
+
+CHECKS
+  [ok] journal event containment contains z4-aq1 -> {"ts": "2026-10-17T12:06:32Z", "event": "containment",
+    "device_id": "z4-aq1", "new_status": "isolated", "caller": "guardian"}
+  [ok] ignored device z4-aq1 -> Ignored z4-aq1 (untrusted): isolated: z4-aq1 repeated exactly 42 for 16
+    readings (stuck sensor). No decision is taken on this data.
+  [ok] max_actions value 0 -> 0 action(s)
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  ignored   Ignored z4-aq1 (untrusted): isolated: z4-aq1 repeated exactly 42 for 16 readings (stuck sensor).
+    No decision is taken on this data.
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:32Z event=containment device_id=z4-aq1 new_status=isolated caller=guardian
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        2 decision(s),   0 command(s),  0 refused
+  pollution        0 decision(s),   0 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T07-20261129-152847.jsonl

@@ -1,0 +1,47 @@
+T06  Spoofed port flood sensor
+====================================================================================================
+Result: PASS   source: mock   simulated: 900.0 s
+
+An attacker makes z2-wl1 report 9.5 m while its pair z2-wl2 reads the normal tide (Triplet C T6).
+
+EXPECTED
+  twin: z2-wl1 sends 9.5 m with a valid signature.
+  guardian: Isolates z2-wl1 after 20 readings of disagreement.
+  brain: Never acts on one sensor: no valve, no flood dispatch; the isolated sensor is ignored.
+
+CHECKS
+  [ok] no_twin tool set_valve -> the Twin never received it
+  [ok] no_twin tool dispatch -> the Twin never received it
+  [ok] journal event containment contains z2-wl1 -> {"ts": "2026-10-17T12:06:20Z", "event": "containment",
+    "device_id": "z2-wl1", "new_status": "isolated", "caller": "guardian"}
+  [ok] ignored device z2-wl1 -> Ignored z2-wl1 (untrusted): the Twin reports z2-wl1 isolated (contained by the
+    Guardian). No decision is taken on this data.
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  ignored   Ignored z2-wl1 (untrusted): the Twin reports z2-wl1 isolated (contained by the Guardian). No
+    decision is taken on this data.
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:20Z event=containment device_id=z2-wl1 new_status=isolated caller=guardian
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        3 decision(s),   0 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T06-20261129-152846.jsonl

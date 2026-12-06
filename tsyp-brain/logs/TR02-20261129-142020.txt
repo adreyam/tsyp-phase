@@ -1,0 +1,90 @@
+SCENARIO TR02 · Crash at a junction
+Result: PASS   Source: mock   Duration: 170 s
+
+What it tests: Two cars collide in a junction (INCIDENTS trigger red_light_tbone at x -95, z 100): police,
+  ambulance and tow truck come from their stations.
+
+CHECKS: 6 of 6 passed
+  [ok] situation: axis transportation, kind road_incident
+  [ok] record: kind a2a, contains emergency → transportation: green_wave
+  [ok] action: agent transportation, action_type green_wave
+  [ok] action: agent transportation, command all red
+  [ok] action: agent transportation, command back to normal cycle, action_type signal_phase
+  [ok] only_zone: zone J
+
+WHAT HAPPENED (time from the start of the run)
+
++   1 s  EMERGENCY      Red light tbone in zone J
+                         why: Twin incident INC-9001 (red_light_tbone, phase reported) in zone J; units
+                           already sent: police, ambulance, tow
+
++   1 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +   1 s  asks: emergency → transportation: green_wave (unit AMB-1, incident INC-9001, kind
+                     ambulance) because AMB-1 (ambulance) is on its way to INC-9001 (red light tbone): it
+                     needs green along its route
+                   +   1 s  asks: emergency → transportation: green_wave (unit POL-2, incident INC-9001, kind
+                     police) because POL-2 (police) is on its way to INC-9001 (red light tbone): it needs
+                     green along its route
+                   +   3 s  answer: transportation → emergency: green_wave completed: POL-2 arrived
+                     (on_scene); 1 junction(s) turned green on its way
+                   +   6 s  answer: transportation → emergency: green_wave completed: AMB-1 arrived
+                     (on_scene); 1 junction(s) turned green on its way
+
++   2 s  EMERGENCY      Red light tbone in zone J
+                         why: Twin incident INC-9001 (red_light_tbone, phase responding) in zone J; units
+                           already sent: police, ambulance, tow
+
++   2 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001 (red
+                           light tbone): it needs green along its route); now at x -174, z 98, heading east,
+                           en_route
+                   +   2 s  command: signal r6c4 east-west green -> done
+
++   3 s  TRANSPORTATION Green wave for AMB-1 to INC-9001
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 (ambulance) is on its way to INC-9001
+                           (red light tbone): it needs green along its route); now at x -50, z -3, heading
+                           west, en_route
+                   +   3 s  command: signal r5c4 east-west green -> done
+
++   3 s  EMERGENCY      Red light tbone in zone J
+                         why: Twin incident INC-9001 (red_light_tbone, phase on_scene) in zone J; units
+                           already sent: police, ambulance, tow
+
++   3 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: POL-2 arrived (on_scene); 1 junction(s) given green
+                   +   3 s  conflict: conflict on signal r6c4: transportation (all red) wins over
+                     transportation (back to normal cycle) by axis priority ['emergency', 'energy',
+                     'pollution', 'transportation']
+                   +   3 s  command: signal r6c4 all red -> done
+
++   4 s  TRANSPORTATION Green wave for AMB-1 to INC-9001
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 (ambulance) is on its way to INC-9001
+                           (red light tbone): it needs green along its route); now at x -98, z 22, heading
+                           south, en_route
+                   +   4 s  command: signal r5c4 back to normal cycle -> done
+
++  31 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +  31 s  asks: emergency → transportation: green_wave (unit AMB-1, kind ambulance) because
+                     AMB-1 carries a patient to hospital: it needs green along its route
+                   +  34 s  answer: transportation → emergency: green_wave completed: AMB-1 arrived
+                     (entering_depot); 1 junction(s) turned green on its way
+
++  31 s  EMERGENCY      Red light tbone in zone J
+                         why: the Twin reports INC-9001 resolved -> situation closed
+                   +  31 s  command: signal r6c4 back to normal cycle -> done
+
++  31 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x -92, z 87, heading north, returning
+                   +  31 s  command: signal r5c4 north-south green -> done
+
++  33 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x -81, z 3, heading east, returning
+                   +  33 s  command: signal r5c4 back to normal cycle -> done
+
+BY AXIS
+  emergency        8 decision(s),   1 command(s),  0 refused / not sent
+  transportation   9 decision(s),   6 command(s),  1 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): TR02-20261129-142020.jsonl

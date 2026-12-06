@@ -1,0 +1,49 @@
+T10  Link tampering on the cameras
+====================================================================================================
+Result: FAIL   source: mock   simulated: 600.0 s
+
+Five link attacks at once on five cameras: drop (z3-tc1), corrupt_sig (z1-tc2), replay (z4-tc1), delay
+  (z5-tc2), corrupt_bytes (z6-tc1) (Triplet C T10).
+
+EXPECTED
+  guardian: Quarantines the cameras with bad signatures.
+  brain: Refuses replayed, delayed and corrupt frames itself; no false dispatch, no command.
+
+CHECKS
+  [ok] max_actions value 0 -> 0 action(s)
+  [ok] no_twin tool dispatch -> the Twin never received it
+  [ok] record kind ignored contains z4-tc1 -> Reading refused: z4-tc1: reading r-z4-tc1-151 (seq 151) is not
+    newer than seq 180 already received (replayed or delayed frame)
+  [FAIL] record kind ignored contains z5-tc2 -> no ignored record containing 'z5-tc2'
+  [ok] record kind ignored contains z6-tc1 -> Reading refused: z6-tc1: value '�#corrupt' is not a number
+  [ok] journal event containment contains z1-tc2 -> {"ts": "2026-10-17T12:06:02Z", "event": "containment",
+    "device_id": "z1-tc2", "new_status": "quarantined", "caller": "guardian"}
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  ignored   Ignored z1-tc2 (quarantined): signature verification failed on the wire. No decision is taken on
+    this data.
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+
+READINGS REFUSED (2, first per device)
+  Reading refused: z4-tc1: reading r-z4-tc1-151 (seq 151) is not newer than seq 180 already received (replayed
+    or delayed frame)
+  Reading refused: z6-tc1: value '�#corrupt' is not a number
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:02Z event=containment device_id=z1-tc2 new_status=quarantined caller=guardian
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        2 decision(s),   0 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T10-20261129-152850.jsonl

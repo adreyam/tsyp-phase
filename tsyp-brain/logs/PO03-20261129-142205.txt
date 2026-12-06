@@ -1,0 +1,34 @@
+SCENARIO PO03 · Garbage truck round
+Result: PASS   Source: mock   Duration: 90 s
+
+What it tests: Three bins of zone J fill up (WGT-T005, T006 above 75 %, T009 above 90 %): the Brain orders one
+  garbage-truck round for zone J, starting at the zone's first container (BIN-24), and empties the fullest bin
+  at once.
+
+CHECKS: 5 of 5 passed
+  [ok] situation: axis pollution, kind garbage_round
+  [ok] action: action_type garbage_round
+  [ok] record: kind action, contains zone J
+  [ok] action: actuator WGT-T009, command empty
+  [ok] only_zone: zone J
+
+WHAT HAPPENED (time from the start of the run)
+
++   2 s  POLLUTION      3 bins above 75 %, zone J
+                         why: WGT-T005, WGT-T006, WGT-T009 in zone J are above 75 % (round threshold: 3 bins
+                           in one zone)
+                   +   2 s  command: INCIDENTS trigger {"kind": "garbage_collection", "bin": "BIN-24", "zone":
+                     "J", "x": -183.3, "z": 46.5} -> done
+
++   2 s  POLLUTION      Bin WGT-T009 full, zone J
+                         why: WGT-T009 at 92 % (limit 90 %)
+                   +   2 s  command: WGT-T009 empty -> done
+
++   3 s  POLLUTION      Ignored WGT-T009 (untrusted)
+                   +   3 s  not sent: Ignored WGT-T009 (untrusted): fill_level jumped 91.86 -> 3 in 1.1 s,
+                     faster than the physics allows. No decision is taken on this data.
+
+BY AXIS
+  pollution        5 decision(s),   2 command(s),  1 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): PO03-20261129-142205.jsonl

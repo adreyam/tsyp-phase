@@ -1,0 +1,86 @@
+T03  Port flood: open the valves
+====================================================================================================
+Result: PASS   source: mock   simulated: 2400.0 s
+
+A 3x rain storm on the coastal zone-2 for 30 minutes (Triplet C T3).
+
+EXPECTED
+  twin: z2-wl1 and z2-wl2 rise; with the valves open the water stays below 8.0 m.
+  brain: Both sensors above 7.0 m and rising for 3 readings: set_valve open on z2-wl1 and z2-wl2.
+
+CHECKS
+  [ok] twin tool set_valve device z2-wl1 state open -> Twin received set_valve z2-wl1 open (executed True)
+  [ok] twin tool set_valve device z2-wl2 state open -> Twin received set_valve z2-wl2 open (executed True)
+  [ok] value device z2-wl1 below 8.0 -> z2-wl1 max 7.303464
+  [ok] value device z2-wl2 below 8.0 -> z2-wl2 max 7.013425
+  [ok] situation axis emergency kind flood -> Opened [emergency] Flood in zone-2 (alert)
+  [ok] no_twin tool switch_grid -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Flood in zone-2 (alert)
+  decision  [emergency] Flood in zone-2: both water sensors of zone-2 above 7 m and rising for 3 readings
+    (z2-wl1 7.30 m, z2-wl2 7.01 m, 0.29 m apart)
+  action    [emergency] set_valve: z2-wl1 open because both water sensors of zone-2 above 7 m and rising for 3
+    readings (z2-wl1 7.30 m, z2-wl2 7.01 m, 0.29 m apart): open the drainage valve at z2-wl1
+  action    [emergency] set_valve: z2-wl2 open because both water sensors of zone-2 above 7 m and rising for 3
+    readings (z2-wl1 7.30 m, z2-wl2 7.01 m, 0.29 m apart): open the drainage valve at z2-wl2
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-1 (watch)
+  situation Closed [emergency] Flood in zone-2 (resolved, alert)
+  decision  [emergency] Flood in zone-2: z2-wl1 5.99 m and z2-wl2 5.78 m, both below 6 m
+  action    [emergency] set_valve: z2-wl1 half because water back below 6 m: z2-wl1 valve back to half
+  action    [emergency] set_valve: z2-wl2 half because water back below 6 m: z2-wl2 valve back to half
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=open
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=open
+  ts=2026-10-17T12:35:59Z event=event_resolved event_id=ev-001 type=rain_storm zone_id=zone-2
+    resolved_by=expired
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=half
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=half
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency       10 decision(s),   4 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T03-20261129-152831.jsonl

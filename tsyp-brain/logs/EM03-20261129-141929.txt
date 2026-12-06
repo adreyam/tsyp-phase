@@ -1,0 +1,308 @@
+SCENARIO EM03 · Earthquake M6.5 under zone F
+Result: PASS   Source: mock   Duration: 60 s
+
+What it tests: An M6.5 earthquake shakes zone F (EARTHQUAKE trigger). Several seismic stations record strong
+  shaking.
+
+CHECKS: 7 of 7 passed
+  [ok] action: agent transportation, action_type stop_traffic
+  [ok] action: actuator zone F power, command cut water
+  [ok] action: actuator zone F power, command restore water
+  [ok] record: kind a2a, contains emergency → transportation: stop_traffic
+  [ok] no_action: actuator SIGNALS
+  [ok] max_actions: value 40
+  [ok] only_zone: zone F
+
+WHAT HAPPENED (time from the start of the run)
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone B
+                         why: confirmed by 2 stations (SEIS-02 MMI 6.6, SEIS-01 MMI 6.3); strongest SEIS-02
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone B
+                         why: confirmed by 3 stations (SEIS-02 MMI 6.6, SEIS-01 MMI 6.3, SEIS-03 MMI 6.2);
+                           strongest SEIS-02
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone B
+                         why: confirmed by 4 stations (SEIS-02 MMI 6.6, SEIS-01 MMI 6.3, SEIS-03 MMI 6.2,
+                           SEIS-04 MMI 5.8); strongest SEIS-02
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone B
+                         why: confirmed by 5 stations (SEIS-02 MMI 6.6, SEIS-05 MMI 6.6, SEIS-01 MMI 6.3,
+                           SEIS-03 MMI 6.2); strongest SEIS-02
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 6 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-01 MMI 6.3); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 7 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 8 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 9 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 10 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 11 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 12 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 13 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 14 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 15 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   1 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 7.2, SEIS-02 MMI 6.6, SEIS-05 MMI 6.6,
+                           SEIS-07 MMI 6.5); strongest SEIS-06
+                   +   6 s  asks: emergency → transportation: stop_traffic (zone F) because confirmed
+                     earthquake (7.2 MMI, epicentre near zone F): stop all traffic until the shaking stops
+                   +   6 s  command: ZONES lockdown {"zone": "F", "reason": "earthquake"} -> done
+                   +   6 s  command: zone F power cut water -> done
+                   +   6 s  command: signal r4c3 all red -> done
+                   +   6 s  command: signal r4c4 all red -> done
+                   +   6 s  command: signal r5c3 all red -> done
+                   +   6 s  command: signal r5c4 all red -> done
+                   +   6 s  answer: transportation → emergency: stop_traffic completed: Twin applied signal
+                     r5c4 all red: signal r5c4 set to all red (sent to the SUMO controller)
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 7.2, SEIS-05 MMI 6.6, SEIS-07 MMI 6.5,
+                           SEIS-10 MMI 6.5); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 7.2, SEIS-05 MMI 6.6, SEIS-07 MMI 6.5,
+                           SEIS-10 MMI 6.5); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 7.2, SEIS-05 MMI 6.6, SEIS-07 MMI 6.5,
+                           SEIS-10 MMI 6.5); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 7.2, SEIS-07 MMI 6.5, SEIS-10 MMI 6.5,
+                           SEIS-02 MMI 6.2); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-07 MMI 6.5, SEIS-10 MMI 6.5,
+                           SEIS-02 MMI 6.2); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-10 MMI 6.5, SEIS-02 MMI 6.2,
+                           SEIS-05 MMI 6.2); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-10 MMI 6.5, SEIS-02 MMI 6.2,
+                           SEIS-05 MMI 6.2); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-10 MMI 6.5, SEIS-02 MMI 6.2,
+                           SEIS-05 MMI 6.2); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-11 MMI 6.1); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-07 MMI 6.0); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-07 MMI 6.0); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-07 MMI 6.0); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-07 MMI 6.0); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-07 MMI 6.0); strongest SEIS-06
+
++   6 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-07 MMI 6.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-02 MMI 6.2, SEIS-05 MMI 6.2,
+                           SEIS-07 MMI 6.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-05 MMI 6.2, SEIS-07 MMI 6.0,
+                           SEIS-10 MMI 6.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 16 stations (SEIS-06 MMI 6.7, SEIS-05 MMI 6.2, SEIS-07 MMI 6.0,
+                           SEIS-10 MMI 6.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 15 stations (SEIS-06 MMI 6.7, SEIS-05 MMI 6.2, SEIS-07 MMI 6.0,
+                           SEIS-10 MMI 6.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 15 stations (SEIS-06 MMI 6.7, SEIS-07 MMI 6.0, SEIS-10 MMI 6.0,
+                           SEIS-09 MMI 5.8); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 15 stations (SEIS-06 MMI 6.0, SEIS-07 MMI 6.0, SEIS-10 MMI 6.0,
+                           SEIS-09 MMI 5.8); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 15 stations (SEIS-06 MMI 6.0, SEIS-10 MMI 6.0, SEIS-09 MMI 5.8,
+                           SEIS-11 MMI 5.7); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 14 stations (SEIS-06 MMI 6.0, SEIS-10 MMI 6.0, SEIS-09 MMI 5.8,
+                           SEIS-11 MMI 5.7); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 14 stations (SEIS-06 MMI 6.0, SEIS-10 MMI 6.0, SEIS-11 MMI 5.7,
+                           SEIS-02 MMI 5.6); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 14 stations (SEIS-06 MMI 6.0, SEIS-11 MMI 5.7, SEIS-02 MMI 5.6,
+                           SEIS-05 MMI 5.6); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 14 stations (SEIS-06 MMI 6.0, SEIS-02 MMI 5.6, SEIS-05 MMI 5.6,
+                           SEIS-07 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 13 stations (SEIS-06 MMI 6.0, SEIS-02 MMI 5.6, SEIS-05 MMI 5.6,
+                           SEIS-07 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 12 stations (SEIS-06 MMI 6.0, SEIS-02 MMI 5.6, SEIS-05 MMI 5.6,
+                           SEIS-07 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 11 stations (SEIS-06 MMI 6.0, SEIS-02 MMI 5.6, SEIS-05 MMI 5.6,
+                           SEIS-07 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 10 stations (SEIS-06 MMI 6.0, SEIS-02 MMI 5.6, SEIS-05 MMI 5.6,
+                           SEIS-07 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 9 stations (SEIS-06 MMI 6.0, SEIS-02 MMI 5.6, SEIS-05 MMI 5.6,
+                           SEIS-07 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 8 stations (SEIS-06 MMI 6.0, SEIS-02 MMI 5.6, SEIS-05 MMI 5.6,
+                           SEIS-07 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 8 stations (SEIS-06 MMI 6.0, SEIS-05 MMI 5.6, SEIS-07 MMI 5.5,
+                           SEIS-10 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 7 stations (SEIS-06 MMI 6.0, SEIS-05 MMI 5.6, SEIS-07 MMI 5.5,
+                           SEIS-10 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 7 stations (SEIS-06 MMI 6.0, SEIS-05 MMI 5.6, SEIS-07 MMI 5.5,
+                           SEIS-10 MMI 5.5); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 7 stations (SEIS-06 MMI 6.0, SEIS-07 MMI 5.5, SEIS-10 MMI 5.5,
+                           SEIS-09 MMI 5.2); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 7 stations (SEIS-06 MMI 5.5, SEIS-07 MMI 5.5, SEIS-10 MMI 5.5,
+                           SEIS-09 MMI 5.2); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 6 stations (SEIS-06 MMI 5.5, SEIS-10 MMI 5.5, SEIS-09 MMI 5.2,
+                           SEIS-11 MMI 5.2); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 6 stations (SEIS-06 MMI 5.5, SEIS-10 MMI 5.5, SEIS-09 MMI 5.2,
+                           SEIS-11 MMI 5.2); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 5 stations (SEIS-06 MMI 5.5, SEIS-10 MMI 5.5, SEIS-11 MMI 5.2,
+                           SEIS-02 MMI 5.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 4 stations (SEIS-06 MMI 5.5, SEIS-11 MMI 5.2, SEIS-02 MMI 5.0,
+                           SEIS-05 MMI 5.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 3 stations (SEIS-06 MMI 5.5, SEIS-02 MMI 5.0, SEIS-05 MMI 5.0);
+                           strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 3 stations (SEIS-06 MMI 5.5, SEIS-02 MMI 5.0, SEIS-05 MMI 5.0);
+                           strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 3 stations (SEIS-06 MMI 5.5, SEIS-02 MMI 5.0, SEIS-05 MMI 5.0);
+                           strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 3 stations (SEIS-06 MMI 5.5, SEIS-02 MMI 5.0, SEIS-05 MMI 5.0);
+                           strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 3 stations (SEIS-06 MMI 5.5, SEIS-02 MMI 5.0, SEIS-05 MMI 5.0);
+                           strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 3 stations (SEIS-06 MMI 5.5, SEIS-02 MMI 5.0, SEIS-05 MMI 5.0);
+                           strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 3 stations (SEIS-06 MMI 5.5, SEIS-02 MMI 5.0, SEIS-05 MMI 5.0);
+                           strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 2 stations (SEIS-06 MMI 5.5, SEIS-05 MMI 5.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 2 stations (SEIS-06 MMI 5.5, SEIS-05 MMI 5.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake, epicentre near zone F
+                         why: confirmed by 2 stations (SEIS-06 MMI 5.5, SEIS-05 MMI 5.0); strongest SEIS-06
+
++   7 s  EMERGENCY      Earthquake
+                         why: shaking back below MMI 5 on every station
+                   +   7 s  asks: emergency → transportation: resume_traffic because the shaking stopped:
+                     traffic can move again
+                   +   7 s  command: zone F power restore water -> done
+                   +   7 s  command: signal r4c3 back to normal cycle -> done
+                   +   7 s  command: signal r4c4 back to normal cycle -> done
+                   +   7 s  command: signal r5c3 back to normal cycle -> done
+                   +   7 s  command: signal r5c4 back to normal cycle -> done
+                   +   7 s  answer: transportation → emergency: resume_traffic completed: Twin applied signal
+                     r5c4 back to normal cycle: signal r5c4 set to back to normal cycle (sent to the SUMO
+                     controller)
+
+BY AXIS
+  emergency       72 decision(s),  11 command(s),  0 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): EM03-20261129-141929.jsonl

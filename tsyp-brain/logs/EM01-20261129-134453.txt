@@ -1,0 +1,229 @@
+SCENARIO EM01 · Building fire
+Result: PASS   Source: mock   Duration: 80 s
+
+What it tests: A building catches fire in zone C (INCIDENTS trigger building_fire, zone C). The Twin opens the
+  incident and sends its first units; the Brain sends every kind of emergency vehicle.
+
+CHECKS: 11 of 11 passed
+  [ok] action: agent emergency, action_type dispatch_unit
+  [ok] record: kind action, contains fire unit
+  [ok] record: kind action, contains ambulance unit
+  [ok] record: kind action, contains police unit
+  [ok] record: kind a2a, contains emergency → transportation: green_wave
+  [ok] action: agent transportation, action_type green_wave
+  [ok] record: kind a2a, contains green_wave completed
+  [ok] record: kind a2a, contains emergency → energy: isolate_feeder
+  [ok] action: agent transportation, command back to normal cycle, action_type green_wave
+  [ok] action: agent energy, action_type isolate_feeder
+  [ok] only_zone: zone C
+
+WHAT HAPPENED (time from the start of the run)
+
++   1 s  EMERGENCY      Building fire in zone C
+                         why: Twin incident INC-9001 (building_fire, phase reported) in zone C; units already
+                           sent: fire, fire, ambulance, police
+                   +   1 s  asks: emergency → energy: isolate_feeder (incident INC-9001, zone C) because
+                     building fire INC-9001 in zone C: the firefighters need the building de-energised
+                   +   1 s  command: INCIDENTS dispatch {"id": "INC-9001", "kind": "fire"} -> done
+                   +   1 s  command: INCIDENTS dispatch {"id": "INC-9001", "kind": "ambulance"} -> done
+                   +   1 s  command: INCIDENTS dispatch {"id": "INC-9001", "kind": "police"} -> done
+                   +   1 s  command: zone C power cut power -> done
+                   +   1 s  answer: energy → emergency: isolate_feeder completed: Twin applied zone C power
+                     cut power: power cut for Zone_North_3
+
++   1 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +   1 s  asks: emergency → transportation: green_wave (unit AMB-2, incident INC-9001, kind
+                     ambulance) because AMB-2 (ambulance) is on its way to INC-9001 (building fire): it needs
+                     green along its route
+                   +   1 s  asks: emergency → transportation: green_wave (unit FIRE-1, incident INC-9001, kind
+                     fire) because FIRE-1 (fire) is on its way to INC-9001 (building fire): it needs green
+                     along its route
+                   +   1 s  asks: emergency → transportation: green_wave (unit FIRE-2, incident INC-9001, kind
+                     fire) because FIRE-2 (fire) is on its way to INC-9001 (building fire): it needs green
+                     along its route
+                   +   1 s  asks: emergency → transportation: green_wave (unit POL-1, incident INC-9001, kind
+                     police) because POL-1 (police) is on its way to INC-9001 (building fire): it needs green
+                     along its route
+                   +   4 s  answer: transportation → emergency: green_wave completed: POL-1 arrived
+                     (on_scene); 2 junction(s) turned green on its way
+                   +   7 s  answer: transportation → emergency: green_wave completed: FIRE-2 arrived
+                     (on_scene); 1 junction(s) turned green on its way
+                   +   7 s  answer: transportation → emergency: green_wave completed: FIRE-1 arrived
+                     (on_scene); 2 junction(s) turned green on its way
+                   +  10 s  answer: transportation → emergency: green_wave completed: AMB-2 arrived
+                     (on_scene); 4 junction(s) turned green on its way
+
++   1 s  TRANSPORTATION Green wave for POL-1 to INC-9001
+                         why: emergency asked (A2A) for POL-1 (POL-1 (police) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 33, z -187, heading
+                           east, en_route
+                   +   1 s  command: signal r3c6 east-west green -> done
+
++   1 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +   1 s  asks: emergency → transportation: green_wave (unit POL-4, incident INC-9001, kind
+                     police) because POL-4 (police) is on its way to INC-9001 (building fire): it needs green
+                     along its route
+                   +   1 s  asks: emergency → transportation: green_wave (unit AMB-1, incident INC-9001, kind
+                     ambulance) because AMB-1 (ambulance) is on its way to INC-9001 (building fire): it needs
+                     green along its route
+                   +   1 s  asks: emergency → transportation: green_wave (unit AID-FIRE-1, incident INC-9001,
+                     kind fire) because AID-FIRE-1 (fire) is on its way to INC-9001 (building fire): it needs
+                     green along its route
+                   +   2 s  answer: transportation → emergency: green_wave completed: AID-FIRE-1 arrived
+                     (on_scene); 1 junction(s) turned green on its way
+                   +   7 s  answer: transportation → emergency: green_wave completed: POL-4 arrived
+                     (on_scene); 2 junction(s) turned green on its way
+                   +  11 s  answer: transportation → emergency: green_wave completed: AMB-1 arrived
+                     (on_scene); 3 junction(s) turned green on its way
+
++   1 s  TRANSPORTATION Green wave for AID-FIRE-1 to INC-9001
+                         why: emergency asked (A2A) for AID-FIRE-1 (AID-FIRE-1 (fire) is on its way to
+                           INC-9001 (building fire): it needs green along its route); now at x 92, z -347,
+                           heading south, en_route
+                   +   1 s  command: signal r2c6 north-south green -> done
+
++   2 s  EMERGENCY      Building fire in zone C
+                         why: Twin incident INC-9001 (building_fire, phase responding) in zone C; units
+                           already sent: fire, fire, ambulance, police, fire, ambulance, police
+
++   2 s  TRANSPORTATION Green wave for POL-1 to INC-9001
+                         why: emergency asked (A2A) for POL-1 (POL-1 (police) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -212, heading
+                           north, en_route
+                   +   2 s  command: signal r3c6 back to normal cycle -> done
+                   +   2 s  command: signal r2c6 back to normal cycle -> done
+
++   2 s  TRANSPORTATION Green wave for POL-1 to INC-9001
+                         why: emergency asked (A2A) for POL-1 (POL-1 (police) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -212, heading
+                           north, en_route
+                   +   2 s  command: signal r2c6 north-south green -> done
+
++   2 s  EMERGENCY      Building fire in zone C
+                         why: Twin incident INC-9001 (building_fire, phase on_scene) in zone C; units already
+                           sent: fire, fire, ambulance, police, fire, ambulance, police
+
++   3 s  TRANSPORTATION Green wave for AMB-2 to INC-9001
+                         why: emergency asked (A2A) for AMB-2 (AMB-2 (ambulance) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x -18, z 3, heading east,
+                           en_route
+                   +   3 s  command: signal r5c5 east-west green -> done
+                   +   3 s  command: signal r5c6 east-west green -> done
+                   +   3 s  command: signal r4c6 east-west green -> done
+                   +   3 s  command: signal r3c5 north-south green -> done
+                   +   3 s  command: signal r2c5 north-south green -> done
+
++   3 s  TRANSPORTATION Green wave for AMB-2 to INC-9001
+                         why: emergency asked (A2A) for AMB-2 (AMB-2 (ambulance) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 16, z 3, heading east,
+                           en_route
+                   +   3 s  command: signal r3c6 north-south green -> done
+                   +   3 s  command: signal r5c5 back to normal cycle -> done
+
++   3 s  TRANSPORTATION Green wave for FIRE-1 to INC-9001
+                         why: emergency asked (A2A) for FIRE-1 (FIRE-1 (fire) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -108, heading
+                           north, en_route
+                   +   3 s  command: signal r4c6 back to normal cycle -> done
+                   +   3 s  command: signal r2c6 back to normal cycle -> done
+                   +   3 s  command: signal r3c5 back to normal cycle -> done
+
++   4 s  TRANSPORTATION Green wave for FIRE-1 to INC-9001
+                         why: emergency asked (A2A) for FIRE-1 (FIRE-1 (fire) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -108, heading
+                           north, en_route
+                   +   4 s  command: signal r2c6 north-south green -> done
+
++   5 s  TRANSPORTATION Green wave for AMB-2 to INC-9001
+                         why: emergency asked (A2A) for AMB-2 (AMB-2 (ambulance) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -23, heading
+                           north, en_route
+                   +   5 s  command: signal r4c6 north-south green -> done
+                   +   5 s  command: signal r5c6 back to normal cycle -> done
+                   +   5 s  command: signal r3c6 back to normal cycle -> done
+
++   5 s  TRANSPORTATION Green wave for AMB-2 to INC-9001
+                         why: emergency asked (A2A) for AMB-2 (AMB-2 (ambulance) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -23, heading
+                           north, en_route
+                   +   5 s  command: signal r3c6 north-south green -> done
+
++   5 s  TRANSPORTATION Green wave for POL-4 to INC-9001
+                         why: emergency asked (A2A) for POL-4 (POL-4 (police) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 24, z -282, heading
+                           east, en_route
+                   +   5 s  command: signal r2c5 back to normal cycle -> done
+
++   6 s  TRANSPORTATION Green wave for AMB-2 to INC-9001
+                         why: emergency asked (A2A) for AMB-2 (AMB-2 (ambulance) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -108, heading
+                           north, en_route
+                   +   6 s  command: signal r4c6 back to normal cycle -> done
+
++   7 s  TRANSPORTATION Green wave for FIRE-1 to INC-9001
+                         why: FIRE-1 arrived (on_scene); 2 junction(s) given green
+                   +   7 s  command: signal r2c6 back to normal cycle -> done
+
++   8 s  TRANSPORTATION Green wave for AMB-2 to INC-9001
+                         why: emergency asked (A2A) for AMB-2 (AMB-2 (ambulance) is on its way to INC-9001
+                           (building fire): it needs green along its route); now at x 98, z -210, heading
+                           north, en_route
+                   +   8 s  command: signal r3c6 back to normal cycle -> done
+
++  13 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +  13 s  asks: emergency → transportation: green_wave (unit AMB-1, kind ambulance) because
+                     AMB-1 carries a patient to hospital: it needs green along its route
+                   +  13 s  asks: emergency → transportation: green_wave (unit AMB-2, kind ambulance) because
+                     AMB-2 carries a patient to hospital: it needs green along its route
+
++  13 s  EMERGENCY      Building fire in zone C
+                         why: the Twin reports INC-9001 resolved -> situation closed
+                   +  13 s  asks: emergency → energy: restore_feeder (incident INC-9001) because fire INC-9001
+                     is out: the building can be re-energised
+                   +  13 s  command: zone C power restore power -> done
+                   +  13 s  answer: energy → emergency: restore_feeder completed: Twin applied zone C power
+                     restore power: power restored for Zone_North_3
+
++  13 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x 92, z -290, heading south, returning
+                   +  13 s  command: signal r2c6 north-south green -> done
+                   +  13 s  command: signal r3c6 north-south green -> done
+                   +  13 s  command: signal r4c6 north-south green -> done
+
++  14 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x 92, z -273, heading south, returning
+                   +  14 s  command: signal r2c6 back to normal cycle -> done
+
++  15 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x 92, z -173, heading south, returning
+                   +  15 s  command: signal r3c6 back to normal cycle -> done
+
++  17 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x 92, z -72, heading south, returning
+                   +  17 s  command: signal r4c6 back to normal cycle -> done
+
++  18 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x 92, z -6, heading south, returning
+                   +  18 s  command: signal r5c6 north-south green -> done
+
++  18 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x 83, z -3, heading west, returning
+                   +  18 s  command: signal r5c5 east-west green -> done
+                   +  18 s  command: signal r5c6 back to normal cycle -> done
+
++  20 s  TRANSPORTATION Green wave for AMB-1
+                         why: emergency asked (A2A) for AMB-1 (AMB-1 carries a patient to hospital: it needs
+                           green along its route); now at x -18, z -3, heading west, returning
+                   +  20 s  command: signal r5c5 back to normal cycle -> done
+
+BY AXIS
+  emergency       10 decision(s),   5 command(s),  0 refused / not sent
+  transportation  38 decision(s),  34 command(s),  0 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): EM01-20261129-134453.jsonl

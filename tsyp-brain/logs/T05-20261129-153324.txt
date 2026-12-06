@@ -1,0 +1,61 @@
+T05  Grid overload: shed before the blackout
+====================================================================================================
+Result: PASS   source: mock   simulated: 900.0 s
+
+An industrial surge pushes substation z3-pl1 above 108 MW (Triplet C T5).
+
+EXPECTED
+  twin: z3-pl1 above 108 MW; with a shed the overload resolves and no blackout occurs.
+  brain: Energy: z3-pl1 above 108 MW for 2 readings (or its trend reaching 114 MW within 45 s): switch_grid
+    shed; grid_a once below 90 MW.
+
+CHECKS
+  [ok] twin tool switch_grid device z3-pl1 state shed -> Twin received switch_grid z3-pl1 shed (executed True)
+  [ok] journal event event_resolved contains actuation:switch_grid -> {"ts": "2026-10-17T12:06:32Z", "event":
+    "event_resolved", "event_id": "ev-001", "type": "grid_overload", "zone_id": "zone-3", "resolved_by":
+    "actuation:switch_grid"}
+  [ok] no_journal event event_escalated -> no event_escalated in the Twin journal
+  [ok] twin tool switch_grid device z3-pl1 state grid_a -> Twin received switch_grid z3-pl1 grid_a (executed
+    True)
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  situation Opened [energy] Substation overload in zone-3 (alert)
+  decision  [energy] Substation overload in zone-3: z3-pl1 at 107.2 MW and rising: load trend reaches 118 MW
+    in 45 s (lower band 115 MW), above 114 MW (blackout risk)
+  action    [energy] switch_grid: z3-pl1 shed because z3-pl1 at 107.2 MW and rising: load trend reaches 118 MW
+    in 45 s (lower band 115 MW), above 114 MW (blackout risk): shed non-critical load at z3-pl1
+  situation Closed [energy] Substation overload in zone-3 (resolved, alert)
+  decision  [energy] Substation overload in zone-3: z3-pl1 back to 90 MW (below 90 MW) on shed
+  action    [energy] switch_grid: z3-pl1 grid_a because z3-pl1 back to 90 MW (below 90 MW) on shed: z3-pl1
+    back to grid_a
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:32Z event=event_resolved event_id=ev-001 type=grid_overload zone_id=zone-3
+    resolved_by=actuation:switch_grid
+  ts=2026-10-17T12:06:32Z event=command tool=switch_grid caller=brain executed=True device_id=z3-pl1
+    target_state=shed
+  ts=2026-10-17T12:07:08Z event=command tool=switch_grid caller=brain executed=True device_id=z3-pl1
+    target_state=grid_a
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        3 decision(s),   0 command(s),  0 refused
+  energy           2 decision(s),   2 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T05-20261129-153324.jsonl

@@ -1,0 +1,31 @@
+SY02  The link to the Twin drops and comes back
+====================================================================================================
+Result: FAIL   source: mock   simulated: 400.0 s
+
+The Brain's link to the Twin is cut for 120 simulated seconds.
+
+EXPECTED
+  brain: Says the Twin is unreachable, keeps running, reconnects; no command meanwhile.
+
+CHECKS
+  [ok] system contains unreachable -> mock Twin unreachable: link to the Twin cut (Test Book fault injection
+    on the Brain side)
+  [FAIL] system contains connected -> no such system record
+  [ok] max_actions value 0 -> 0 action(s)
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  nothing
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        1 decision(s),   0 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): SY02-20261129-152857.jsonl

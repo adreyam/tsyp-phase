@@ -1,0 +1,25 @@
+SY01  A partner sends malformed messages
+====================================================================================================
+Result: PASS   source: mock   simulated: 120.0 s
+
+Garbage and an event with an unknown device id are pushed over the network.
+
+EXPECTED
+  brain: Both refused with a readable reason; nothing else changes.
+
+CHECKS
+  [ok] record kind error contains not JSON -> Malformed input refused: not JSON: Expecting property name
+    enclosed in double quotes: line 1 column 2 (char 1)
+  [ok] record kind error contains not a Twin device id -> Malformed input refused: event.origin: device_id
+    'flood sensor 2' is not a Twin device id (expected e.g. z2-wl1, z1-tc1)
+  [ok] max_actions value 0 -> 0 action(s)
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+
+WHAT THE TWIN RECORDED (mock journal)
+  nothing
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): SY01-20261129-153335.jsonl

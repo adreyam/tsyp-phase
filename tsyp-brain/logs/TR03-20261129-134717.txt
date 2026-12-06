@@ -1,0 +1,68 @@
+SCENARIO TR03 · Signal failure at a junction
+Result: PASS   Source: mock   Duration: 60 s
+
+What it tests: A junction's signal controller fails in zone K (INCIDENTS trigger signal_failure at
+  Junction_r6_c6); the Twin sends a police car to direct the traffic.
+
+CHECKS: 3 of 3 passed
+  [ok] situation: axis transportation, kind road_incident
+  [ok] action: agent transportation, command back to normal cycle
+  [ok] only_zone: zone K
+
+WHAT HAPPENED (time from the start of the run)
+
++   1 s  TRANSPORTATION Signal failure on the road, zone K
+                         why: Twin incident INC-9001 (signal_failure) blocks traffic in zone K
+                   +   1 s  command: signal r6c6 back to normal cycle -> done
+
++   1 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +   1 s  asks: emergency → transportation: green_wave (unit POL-2, incident INC-9001, kind
+                     police) because POL-2 (police) is on its way to INC-9001 (signal failure): it needs green
+                     along its route
+                   +   7 s  answer: transportation → emergency: green_wave completed: POL-2 arrived
+                     (on_scene); 4 junction(s) turned green on its way
+
++   1 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -187, z 109, heading
+                           east, en_route
+                   +   1 s  command: signal r6c4 east-west green -> done
+                   +   1 s  command: signal r6c5 east-west green -> done
+
++   1 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -187, z 98, heading
+                           north, en_route
+                   +   1 s  command: signal r6c4 back to normal cycle -> done
+                   +   1 s  command: signal r6c5 back to normal cycle -> done
+
++   2 s  TRANSPORTATION Signal failure on the road, zone K
+                         why: Twin incident INC-9001 (signal_failure) blocks traffic in zone K
+
++   2 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -172, z 98, heading
+                           east, en_route
+                   +   2 s  command: signal r6c4 east-west green -> done
+                   +   2 s  command: signal r6c5 east-west green -> done
+
++   3 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -74, z 98, heading
+                           east, en_route
+                   +   3 s  command: signal r6c4 back to normal cycle -> done
+
++   5 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x 26, z 98, heading east,
+                           en_route
+                   +   5 s  command: signal r6c5 back to normal cycle -> done
+
++   7 s  TRANSPORTATION Signal failure on the road, zone K
+                         why: Twin incident INC-9001 (signal_failure) blocks traffic in zone K
+
+BY AXIS
+  emergency        0 decision(s),   0 command(s),  0 refused / not sent
+  transportation  10 decision(s),   9 command(s),  0 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): TR03-20261129-134717.jsonl

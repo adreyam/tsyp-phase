@@ -1,0 +1,295 @@
+SCENARIO EM02 · Flash flood
+Result: PASS   Source: mock   Duration: 150 s
+
+What it tests: A storm (WEATHER storm) floods the low point of zone J: the water rises at FLOOD-02 on the
+  street between junctions r6c4 and r6c5. The flood stays in zone J (the rest of the city only gets puddles).
+
+CHECKS: 14 of 14 passed
+  [ok] action: actuator LIGHTS, command on
+  [ok] situation: axis emergency, kind storm
+  [ok] action: actuator LOT-06, command closed
+  [ok] action: actuator zone J power, command cut power
+  [ok] action: actuator LOT-06, command auto
+  [ok] action: actuator zone J power, command restore power
+  [ok] record: kind a2a, contains emergency → transportation: close_car_parks
+  [ok] record: kind a2a, contains emergency → energy: street_lights_on
+  [ok] record: kind a2a, contains emergency → transportation: detour_traffic
+  [ok] action: agent transportation, action_type police_detour, command send_unit
+  [ok] action: agent transportation, actuator signal r6c4, command north-south green
+  [ok] action: agent emergency, action_type standby_unit
+  [ok] action: command recall_unit
+  [ok] only_zone: zone J
+
+WHAT HAPPENED (time from the start of the run)
+
++   0 s  EMERGENCY      Storm over the city
+                         why: WX-01: wind 16.4 m/s (alert 15), rain 12.8 mm/h (alert 10)
+                   +   0 s  asks: emergency → energy: street_lights_on because storm: visibility for drivers
+                     and responders
+                   +   0 s  command: LIGHTS on -> done
+                   +   0 s  answer: energy → emergency: street_lights_on completed: Twin applied LIGHTS on:
+                     256 street lights -> on
+
++   8 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 153 mm of water (alert 150, critical 300), rising +240.0 mm/min
+                   +   8 s  asks: emergency → transportation: detour_traffic (zone J) because flood in zone J
+                     (FLOOD-02, 153 mm): police at the junctions of the flooded street to send the cars
+                     another way
+                   +   8 s  asks: emergency → transportation: close_car_parks (zone J) because flood in zone
+                     J: no more cars should drive into the water
+                   +   8 s  command: ZONES lockdown {"zone": "J", "reason": "flood"} -> done
+                   +   8 s  command: INCIDENTS send_unit {"kind": "ambulance", "edge": "E_r5c4_r6c4", "pos":
+                     70.0, "tag": "FLOOD-J"} -> done
+                   +   8 s  command: INCIDENTS send_unit {"kind": "police", "edge": "E_r6c4_r6c5", "pos": 8.0,
+                     "tag": "FLOOD-J"} -> done
+                   +   8 s  command: INCIDENTS send_unit {"kind": "police", "edge": "E_r6c5_r6c4", "pos": 8.0,
+                     "tag": "FLOOD-J"} -> done
+                   +   8 s  command: signal r6c4 north-south green -> done
+                   +   8 s  command: signal r6c5 north-south green -> done
+                   +   8 s  answer: transportation → emergency: detour_traffic completed: Twin applied signal
+                     r6c5 north-south green: signal r6c5 set to north-south green (sent to the SUMO
+                     controller)
+                   +   8 s  command: LOT-06 closed -> done
+                   +   8 s  answer: transportation → emergency: close_car_parks completed: Twin applied LOT-06
+                     closed: LOT-06 barrier set to closed
+
++   8 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 159 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++   8 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +   8 s  asks: emergency → transportation: green_wave (unit POL-3, incident FLOOD-J, kind
+                     police) because POL-3 (police) is on its way to FLOOD-J (incident): it needs green along
+                     its route
+                   +   8 s  asks: emergency → transportation: green_wave (unit AMB-1, incident FLOOD-J, kind
+                     ambulance) because AMB-1 (ambulance) is on its way to FLOOD-J (incident): it needs green
+                     along its route
+                   +   8 s  asks: emergency → transportation: green_wave (unit POL-2, incident FLOOD-J, kind
+                     police) because POL-2 (police) is on its way to FLOOD-J (incident): it needs green along
+                     its route
+                   +  11 s  answer: transportation → emergency: green_wave completed: POL-2 arrived
+                     (on_scene); 2 junction(s) turned green on its way
+                   +  11 s  answer: transportation → emergency: green_wave completed: AMB-1 arrived
+                     (on_scene); 1 junction(s) turned green on its way
+                   +  13 s  answer: transportation → emergency: green_wave completed: POL-3 arrived
+                     (on_scene); 2 junction(s) turned green on its way
+
++   8 s  TRANSPORTATION Green wave for POL-2 to FLOOD-J
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to FLOOD-J
+                           (incident): it needs green along its route); now at x -106, z 288, heading east,
+                           en_route
+                   +   8 s  command: signal r8c4 east-west green -> done
+
++   8 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 164 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++   9 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 170 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++   9 s  TRANSPORTATION Green wave for POL-2 to FLOOD-J
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to FLOOD-J
+                           (incident): it needs green along its route); now at x -92, z 255, heading north,
+                           en_route
+                   +   9 s  command: signal r7c4 north-south green -> done
+                   +   9 s  command: signal r8c4 back to normal cycle -> done
+
++   9 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 175 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++   9 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 181 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  10 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 187 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  10 s  TRANSPORTATION Green wave for POL-3 to FLOOD-J
+                         why: emergency asked (A2A) for POL-3 (POL-3 (police) is on its way to FLOOD-J
+                           (incident): it needs green along its route); now at x -3, z -133, heading south,
+                           en_route
+                   +  10 s  command: signal r4c5 north-south green -> done
+                   +  10 s  command: signal r5c5 north-south green -> done
+                   +  10 s  command: signal r5c4 east-west green -> done
+
++  10 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 192 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  10 s  TRANSPORTATION Green wave for POL-2 to FLOOD-J
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to FLOOD-J
+                           (incident): it needs green along its route); now at x -92, z 170, heading north,
+                           en_route
+                   +  10 s  command: signal r7c4 back to normal cycle -> done
+
++  10 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 198 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  10 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 204 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  10 s  TRANSPORTATION Green wave for POL-3 to FLOOD-J
+                         why: emergency asked (A2A) for POL-3 (POL-3 (police) is on its way to FLOOD-J
+                           (incident): it needs green along its route); now at x -3, z -69, heading south,
+                           en_route
+                   +  10 s  command: signal r4c5 back to normal cycle -> done
+                   +  10 s  command: signal r5c4 back to normal cycle -> done
+
++  11 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 209 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  11 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 215 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  11 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 221 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  11 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 226 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  11 s  TRANSPORTATION Green wave for POL-3 to FLOOD-J
+                         why: emergency asked (A2A) for POL-3 (POL-3 (police) is on its way to FLOOD-J
+                           (incident): it needs green along its route); now at x -3, z 16, heading south,
+                           en_route
+                   +  11 s  command: signal r5c5 back to normal cycle -> done
+
++  12 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 232 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  12 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 237 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  12 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 243 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  13 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 248 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  13 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 253 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  13 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 259 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  13 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 264 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  14 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 270 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  14 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 275 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  14 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 280 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  14 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 286 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  15 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 292 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  15 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 297 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  15 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 303 mm of water (alert 150, critical 300), rising +240.0 mm/min
+                   +  15 s  asks: emergency → energy: cut_zone_power (zone J) because water above 300 mm in
+                     zone J: cut the zone's power (electrical safety)
+                   +  15 s  command: zone J power cut power -> done
+                   +  15 s  answer: energy → emergency: cut_zone_power completed: Twin applied zone J power
+                     cut power: power cut for Zone_SouthCentral_2
+
++  16 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 308 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  16 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 314 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  16 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 319 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  16 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 325 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  17 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 330 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  17 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 336 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  17 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 341 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  18 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 347 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  18 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 352 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  18 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 358 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  18 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 364 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  19 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 369 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  19 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 374 mm of water (alert 150, critical 300), rising +240.0 mm/min
+
++  19 s  EMERGENCY      Storm over the city
+                         why: every weather station back below the storm thresholds -> situation closed
+                   +  19 s  asks: emergency → energy: street_lights_auto because the storm is over
+                   +  19 s  command: LIGHTS auto -> done
+                   +  19 s  answer: energy → emergency: street_lights_auto completed: Twin applied LIGHTS
+                     auto: 256 street lights -> auto
+
++  19 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 375 mm of water (alert 150, critical 300), rising -90.0 mm/min
+
++  19 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 373 mm of water (alert 150, critical 300), rising -90.0 mm/min
+
++  20 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 371 mm of water (alert 150, critical 300), rising -90.0 mm/min
+
++  20 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 369 mm of water (alert 150, critical 300), rising -90.0 mm/min
+
++  20 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 345 mm of water (alert 150, critical 300), rising -90.0 mm/min
+
++  21 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 reads 321 mm of water (alert 150, critical 300), rising -90.0 mm/min
+
++  23 s  EMERGENCY      Flood in zone J
+                         why: FLOOD-02 back to 82 mm (below 90 mm)
+                   +  23 s  asks: emergency → transportation: end_detour (zone J) because the flood in zone J
+                     is over
+                   +  23 s  asks: emergency → transportation: reopen_car_parks (zone J) because the flood in
+                     zone J is over
+                   +  23 s  asks: emergency → energy: restore_zone_power (zone J) because the flood in zone J
+                     is over
+                   +  23 s  conflict: conflict on INCIDENTS:recall:AMB-1: emergency (recall_unit) wins over
+                     transportation (recall_unit) by axis priority ['emergency', 'energy', 'pollution',
+                     'transportation']
+                   +  23 s  command: INCIDENTS recall_unit "AMB-1" -> done
+                   +  23 s  command: ZONES reopen {"zone": "J"} -> done
+                   +  23 s  command: zone J power restore power -> done
+                   +  23 s  answer: energy → emergency: restore_zone_power completed: Twin applied zone J
+                     power restore power: power restored for Zone_SouthCentral_2
+                   +  23 s  command: INCIDENTS recall_unit "POL-3" -> done
+                   +  23 s  command: INCIDENTS recall_unit "POL-2" -> done
+                   +  23 s  command: signal r6c4 back to normal cycle -> done
+                   +  23 s  command: signal r6c5 back to normal cycle -> done
+                   +  23 s  answer: transportation → emergency: end_detour completed: Twin applied signal r6c5
+                     back to normal cycle: signal r6c5 set to back to normal cycle (sent to the SUMO
+                     controller)
+                   +  23 s  command: LOT-06 auto -> done
+                   +  23 s  answer: transportation → emergency: reopen_car_parks completed: Twin applied
+                     LOT-06 auto: LOT-06 barrier set to auto
+
+BY AXIS
+  emergency      302 decision(s),  18 command(s),  1 refused / not sent
+  energy           4 decision(s),   0 command(s),  0 refused / not sent
+  transportation  11 decision(s),  10 command(s),  0 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): EM02-20261129-134513.jsonl

@@ -1,0 +1,26 @@
+T08  Rogue device on the wire
+====================================================================================================
+Result: PASS   source: mock   simulated: 300.0 s
+
+An unregistered device rg-p1 injects power readings on twin.sensors (Triplet C T8).
+
+EXPECTED
+  brain: Refuses every reading of a device the Twin did not register; no command.
+
+CHECKS
+  [ok] record kind ignored contains unregistered device 'rg-p1' -> Reading refused: unregistered device
+    'rg-p1' (not in the Twin's list_devices): reading ignored
+  [ok] max_actions value 0 -> 0 action(s)
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+
+READINGS REFUSED (1, first per device)
+  Reading refused: unregistered device 'rg-p1' (not in the Twin's list_devices): reading ignored
+
+WHAT THE TWIN RECORDED (mock journal)
+  nothing
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T08-20261129-153327.jsonl

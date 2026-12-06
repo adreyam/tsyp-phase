@@ -1,0 +1,57 @@
+EN01  Protect the hospital zone
+====================================================================================================
+Result: PASS   source: mock   simulated: 900.0 s
+
+Overload on z5-pl1, the University & Hospital zone (policy.protected_zones).
+
+EXPECTED
+  brain: Never sheds the hospital: switch_grid grid_b (load transfer), which also resolves the overload.
+
+CHECKS
+  [ok] twin tool switch_grid device z5-pl1 state grid_b -> Twin received switch_grid z5-pl1 grid_b (executed
+    True)
+  [ok] no_twin tool switch_grid device z5-pl1 state shed -> the Twin never received it
+  [ok] no_journal event event_escalated -> no event_escalated in the Twin journal
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  situation Opened [energy] Substation overload in zone-5 (alert)
+  decision  [energy] Substation overload in zone-5: z5-pl1 at 102.2 MW and rising: load trend reaches 117 MW
+    in 45 s (lower band 116 MW), above 114 MW (blackout risk)
+  action    [energy] switch_grid: z5-pl1 grid_b because z5-pl1 at 102.2 MW and rising: load trend reaches 117
+    MW in 45 s (lower band 116 MW), above 114 MW (blackout risk): zone-5 is protected (hospital): transfer the
+    load to grid_b, never shed
+  situation Closed [energy] Substation overload in zone-5 (resolved, alert)
+  decision  [energy] Substation overload in zone-5: z5-pl1 back to 90 MW (below 90 MW) on grid_b
+  action    [energy] switch_grid: z5-pl1 grid_a because z5-pl1 back to 90 MW (below 90 MW) on grid_b: z5-pl1
+    back to grid_a
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:18Z event=event_resolved event_id=ev-001 type=grid_overload zone_id=zone-5
+    resolved_by=actuation:switch_grid
+  ts=2026-10-17T12:06:18Z event=command tool=switch_grid caller=brain executed=True device_id=z5-pl1
+    target_state=grid_b
+  ts=2026-10-17T12:08:08Z event=command tool=switch_grid caller=brain executed=True device_id=z5-pl1
+    target_state=grid_a
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        3 decision(s),   0 command(s),  0 refused
+  energy           2 decision(s),   2 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): EN01-20261129-153332.jsonl

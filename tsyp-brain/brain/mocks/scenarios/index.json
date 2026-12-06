@@ -1,0 +1,39 @@
+{
+  "groups": [
+    {
+      "axis": "triplet-c",
+      "title": "Triplet C Test Book (Brain side)",
+      "scenarios": [
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+        "T06",
+        "T07",
+        "T08",
+        "T09",
+        "T10",
+        "T11"
+      ]
+    },
+    {
+      "axis": "energy",
+      "title": "Energy policy",
+      "scenarios": [
+        "EN01",
+        "EN02"
+      ]
+    },
+    {
+      "axis": "system",
+      "title": "System",
+      "scenarios": [
+        "SY01",
+        "SY02",
+        "SY03",
+        "SY04"
+      ]
+    }
+  ]
+}

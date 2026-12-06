@@ -1,0 +1,148 @@
+SCENARIO TR01 · Traffic jam at rush hour
+Result: PASS   Source: mock   Duration: 60 s
+
+What it tests: Morning rush (CLOCK 08:15) and a broken-down car just south of the junction at the city centre.
+  It is rush hour, so the traffic is not sent round the block: about 24 cars of the surrounding streets drive
+  into its lane and queue behind it, and the police wave them past only in short batches. The queue grows back
+  over the traffic detector TRAF-03 (occupancy up, speed down) for several readings.
+
+CHECKS: 5 of 5 passed
+  [ok] situation: axis transportation, kind jam
+  [ok] action: actuator signal r5c5, command north-south green
+  [ok] action: actuator signal r5c5, command back to normal cycle
+  [ok] situation: axis transportation, kind road_incident
+  [ok] only_zone: zone K
+
+WHAT HAPPENED (time from the start of the run)
+
++   1 s  ENERGY         Ignored GRID-01 (untrusted)
+                   +   1 s  not sent: Ignored GRID-01 (untrusted): energy_level jumped 72 -> 84 in 0.6 s,
+                     faster than the physics allows. No decision is taken on this data.
+
++   1 s  EMERGENCY      Breakdown in zone K
+                         why: Twin incident INC-9001 (breakdown, phase reported) in zone K; units already
+                           sent: tow
+
++   3 s  EMERGENCY      Breakdown in zone K
+                         why: Twin incident INC-9001 (breakdown, phase responding) in zone K; units already
+                           sent: tow
+
++   4 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 87 % (limit 70) and speed 6 km/h (limit 12) for 3 readings in
+                           a row
+                   +   4 s  command: signal r5c5 north-south green -> done
+
++   4 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 4 readings in
+                           a row
+
++   5 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 5 readings in
+                           a row
+
++   5 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 6 readings in
+                           a row
+
++   7 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 7 readings in
+                           a row
+
++   7 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 8 readings in
+                           a row
+
++   8 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 9 readings in
+                           a row
+
++   9 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 10 readings
+                           in a row
+
++   9 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 11 readings
+                           in a row
+
++  10 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 12 readings
+                           in a row
+
++  11 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 13 readings
+                           in a row
+
++  11 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 14 readings
+                           in a row
+
++  11 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 15 readings
+                           in a row
+
++  12 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 16 readings
+                           in a row
+
++  13 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 17 readings
+                           in a row
+
++  14 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 18 readings
+                           in a row
+
++  14 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 19 readings
+                           in a row
+
++  15 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 20 readings
+                           in a row
+
++  15 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 21 readings
+                           in a row
+
++  15 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 22 readings
+                           in a row
+
++  16 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 23 readings
+                           in a row
+
++  17 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 24 readings
+                           in a row
+
++  18 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 25 readings
+                           in a row
+
++  18 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 26 readings
+                           in a row
+
++  19 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: occupancy 88 % (limit 70) and speed 6 km/h (limit 12) for 27 readings
+                           in a row
+
++  21 s  TRANSPORTATION Traffic jam at TRAF-03, zone K
+                         why: TRAF-03: traffic flowing again (31 km/h, 29 %) for 3 readings
+                   +  21 s  command: signal r5c5 back to normal cycle -> done
+
++  21 s  TRANSPORTATION Breakdown on the road, zone K
+                         why: TOW-1 on scene at INC-9001
+                   +  21 s  command: signal r6c5 all red -> done
+
++  22 s  EMERGENCY      Breakdown in zone K
+                         why: Twin incident INC-9001 (breakdown, phase on_scene) in zone K; units already
+                           sent: tow
+
+BY AXIS
+  emergency        6 decision(s),   0 command(s),  0 refused / not sent
+  energy           0 decision(s),   0 command(s),  1 refused / not sent
+  transportation  27 decision(s),   3 command(s),  0 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): TR01-20261129-134604.jsonl

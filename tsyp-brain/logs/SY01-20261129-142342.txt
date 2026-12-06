@@ -1,0 +1,17 @@
+SCENARIO SY01 · Calm day: the Brain must not overreact
+Result: PASS   Source: mock   Duration: 120 s
+
+What it tests: A normal weekday morning: traffic, air, noise, water, power and seismic readings all vary with
+  their usual noise. Nothing is wrong.
+
+CHECKS: 4 of 4 passed
+  [ok] no_action: agent emergency
+  [ok] no_action: agent transportation
+  [ok] no_action: agent energy
+  [ok] no_action: actuator_prefix LOT-
+
+WHAT HAPPENED (time from the start of the run)
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): SY01-20261129-142342.jsonl

@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+brain/TSYP14BRAIN-v3/
+logs/*.log
+logs/brain-*.jsonl
+logs/CB*-*.jsonl
+.env
+secrets/
+*.password
+*.crt

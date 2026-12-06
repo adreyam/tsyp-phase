@@ -1,0 +1,18 @@
+SCENARIO SY03 · The link to the Twin drops and comes back
+Result: PASS   Source: mock   Duration: 40 s
+
+What it tests: The Brain's connection to the Twin is cut for 15 s (fault injected on the Brain's side of the
+  link), then restored.
+
+CHECKS: 2 of 2 passed
+  [ok] system: contains unreachable
+  [ok] system: contains connected
+
+WHAT HAPPENED (time from the start of the run)
+
+ALERTS
+  +   2 s  mock Twin unreachable: link to the Twin cut (Test Book fault injection on the Brain side)
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): SY03-20261129-142420.jsonl

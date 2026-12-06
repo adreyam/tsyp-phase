@@ -1,0 +1,25 @@
+SCENARIO PO02 · A bin overflows
+Result: PASS   Source: mock   Duration: 40 s
+
+What it tests: One bin (WGT-T003) fills past 90 % in zone C; the other bins are fine, so no truck round is
+  needed, just that bin.
+
+CHECKS: 3 of 3 passed
+  [ok] action: actuator WGT-T003, command empty
+  [ok] no_action: action_type garbage_round
+  [ok] only_zone: zone G
+
+WHAT HAPPENED (time from the start of the run)
+
++   4 s  POLLUTION      Bin WGT-T003 full, zone G
+                         why: WGT-T003 at 93 % (limit 90 %)
+                   +   4 s  command: WGT-T003 empty -> done
+
++   4 s  POLLUTION      Ignored WGT-T003 (untrusted)
+                   +   4 s  not sent: Ignored WGT-T003 (untrusted): fill_level jumped 93.48 -> 3 in 0.5 s,
+                     faster than the physics allows. No decision is taken on this data.
+
+BY AXIS
+  pollution        2 decision(s),   1 command(s),  1 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): PO02-20261129-134758.jsonl

@@ -1,0 +1,16 @@
+SCENARIO SY02 · A partner sends malformed messages
+Result: PASS   Source: mock   Duration: 15 s
+
+What it tests: A badly configured partner pushes: a body that is not JSON, a reading without readings, a
+  device id with spaces, an unknown field and a non-numeric value.
+
+CHECKS: 3 of 3 passed
+  [ok] error:
+  [ok] max_actions: value 0
+  [ok] record: kind error, contains device_id
+
+WHAT HAPPENED (time from the start of the run)
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): SY02-20261129-142412.jsonl

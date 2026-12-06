@@ -1,0 +1,80 @@
+SCENARIO SY04 · An actuator channel fails
+Result: PASS   Source: mock   Duration: 40 s
+
+What it tests: The Brain's actuator channel stops delivering commands (fault injected on the Brain side); a
+  traffic signal fails (INCIDENTS trigger signal_failure) and the Brain tries to restart it.
+
+CHECKS: 2 of 2 passed
+  [ok] feedback_refused:
+  [ok] action: agent transportation
+
+WHAT HAPPENED (time from the start of the run)
+
++   1 s  TRANSPORTATION Signal failure on the road, zone K
+                         why: Twin incident INC-9001 (signal_failure) blocks traffic in zone K
+                   +   1 s  command: signal r6c6 back to normal cycle -> REFUSED: signal r6c6 did not answer
+                     (actuator channel fault injected by the Test Book)
+
++   1 s  EMERGENCY      Requests between axes: emergency → transportation
+                   +   1 s  asks: emergency → transportation: green_wave (unit POL-2, incident INC-9001, kind
+                     police) because POL-2 (police) is on its way to INC-9001 (signal failure): it needs green
+                     along its route
+                   +   8 s  answer: transportation → emergency: green_wave completed: POL-2 arrived
+                     (on_scene); 5 junction(s) turned green on its way
+
++   1 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -187, z 109, heading
+                           east, en_route
+                   +   1 s  command: signal r6c4 east-west green -> REFUSED: signal r6c4 did not answer
+                     (actuator channel fault injected by the Test Book)
+                   +   1 s  command: signal r6c5 east-west green -> REFUSED: signal r6c5 did not answer
+                     (actuator channel fault injected by the Test Book)
+
++   1 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -187, z 99, heading
+                           north, en_route
+                   +   1 s  command: signal r6c3 north-south green -> REFUSED: signal r6c3 did not answer
+                     (actuator channel fault injected by the Test Book)
+                   +   1 s  command: signal r6c4 back to normal cycle -> REFUSED: signal r6c4 did not answer
+                     (actuator channel fault injected by the Test Book)
+                   +   1 s  command: signal r6c5 back to normal cycle -> REFUSED: signal r6c5 did not answer
+                     (actuator channel fault injected by the Test Book)
+
++   2 s  TRANSPORTATION Signal failure on the road, zone K
+                         why: Twin incident INC-9001 (signal_failure) blocks traffic in zone K
+
++   2 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -174, z 98, heading
+                           east, en_route
+                   +   2 s  command: signal r6c4 east-west green -> REFUSED: signal r6c4 did not answer
+                     (actuator channel fault injected by the Test Book)
+                   +   2 s  command: signal r6c5 east-west green -> REFUSED: signal r6c5 did not answer
+                     (actuator channel fault injected by the Test Book)
+                   +   2 s  command: signal r6c3 back to normal cycle -> REFUSED: signal r6c3 did not answer
+                     (actuator channel fault injected by the Test Book)
+
++   4 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x -82, z 98, heading
+                           east, en_route
+                   +   4 s  command: signal r6c4 back to normal cycle -> REFUSED: signal r6c4 did not answer
+                     (actuator channel fault injected by the Test Book)
+
++   6 s  TRANSPORTATION Green wave for POL-2 to INC-9001
+                         why: emergency asked (A2A) for POL-2 (POL-2 (police) is on its way to INC-9001
+                           (signal failure): it needs green along its route); now at x 20, z 98, heading east,
+                           en_route
+                   +   6 s  command: signal r6c5 back to normal cycle -> REFUSED: signal r6c5 did not answer
+                     (actuator channel fault injected by the Test Book)
+
++   9 s  TRANSPORTATION Signal failure on the road, zone K
+                         why: Twin incident INC-9001 (signal_failure) blocks traffic in zone K
+
+BY AXIS
+  emergency        0 decision(s),   0 command(s),  0 refused / not sent
+  transportation   9 decision(s),  11 command(s), 11 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): SY04-20261129-135055.jsonl

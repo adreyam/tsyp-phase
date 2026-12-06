@@ -1,0 +1,44 @@
+SCENARIO PO01 · Air pollution peak at evening rush
+Result: PASS   Source: mock   Duration: 100 s
+
+What it tests: The Twin's clock jumps to 17:30: traffic emissions raise PM2.5 across the city. On the mock,
+  AIR-06 (zone J) also climbs to 30 µg/m³ (an industrial release) and falls back.
+
+CHECKS: 4 of 4 passed
+  [ok] no_action: agent pollution, command open
+  [ok] action: actuator LOT-06, command closed
+  [ok] action: actuator LOT-06, command auto
+  [ok] only_zone: zone J
+
+WHAT HAPPENED (time from the start of the run)
+
++   3 s  POLLUTION      Air quality in zone J
+                         why: AIR-06: risk score 107 driven by pm2_5 16.1 µg/m³ (guideline 15 µg/m³; levels
+                           70/100/130); held for 3 readings
+                   +   3 s  asks: pollution → transportation: close_car_parks (zone J) because air risk 107 in
+                     zone J: fewer cars should drive in
+                   +   3 s  command: LOT-06 closed -> done
+                   +   3 s  answer: transportation → pollution: close_car_parks completed: Twin applied LOT-06
+                     closed: LOT-06 barrier set to closed
+
++   4 s  POLLUTION      Air quality in zone J
+                         why: AIR-06: risk score 142 driven by pm2_5 21.3 µg/m³ (guideline 15 µg/m³; levels
+                           70/100/130); held for 3 readings
+
++  16 s  POLLUTION      Air quality in zone J
+                         why: AIR-06: risk score 105 driven by pm2_5 15.8 µg/m³ (guideline 15 µg/m³; levels
+                           70/100/130); held for 3 readings
+
++  16 s  POLLUTION      Air quality in zone J
+                         why: AIR-06: risk score 76 driven by pm2_5 11.4 µg/m³ (guideline 15 µg/m³; levels
+                           70/100/130); held for 3 readings
+                   +  16 s  asks: pollution → transportation: reopen_car_parks (zone J) because air in zone J
+                     down to watch
+                   +  16 s  command: LOT-06 auto -> done
+                   +  16 s  answer: transportation → pollution: reopen_car_parks completed: Twin applied
+                     LOT-06 auto: LOT-06 barrier set to auto
+
+BY AXIS
+  pollution        8 decision(s),   2 command(s),  0 refused / not sent
+
+Full record (every reading, verdict and answer, one JSON per line): PO01-20261129-134733.jsonl

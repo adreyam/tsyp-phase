@@ -1,0 +1,236 @@
+"""
+Emergency agent: floods, accidents (emergency-call surges) and fires, on the Triplet C Twin.
+
+detect
+    flood       both water sensors of a zone (zN-wl1, zN-wl2) above `flood_high_m` and rising, for `flood_samples`
+                readings in a row. Never on one sensor alone: if one of the pair is contained by the Guardian, or the
+                two disagree by more than `pair_max_gap_m`, the agent does not act (a spoofed sensor, T6).
+    accident    zN-ec1 at `accident_calls` calls a minute or more -> the agent asks transportation for the zone's
+                camera evidence (A2A road_status). Only a camera whose flow collapsed (below `accident_flow_ratio` of
+                its normal flow) confirms an accident (T2). Calls alone never dispatch anybody.
+    fire        pollution asks (A2A dispatch_unit) when a zone's AQI stays hazardous and rising (T4).
+    valve fault after opening the valves, a sensor whose water still rose more than `valve_rise_m` within
+                `valve_check_s` sim-seconds means the valve did not really move, whatever the Twin reports (T11).
+decide
+    flood       set_valve open on both sensors of the zone; back to half once the water is below `flood_clear_m`
+    accident    dispatch(medical_emergency, zone); transportation green_wave for the responders (A2A)
+    fire        dispatch(fire, zone)
+    valve fault dispatch(flood, zone): crews to the valve that does not respond, and the finding names it
+explain
+    every finding and plan names the readings, the threshold and the devices, in plain words
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
+
+from citybrain.agents.base import Agent, CityView, Finding, Plan
+from citybrain.contracts import Event, Location, devices_in, zone_of
+
+
+class EmergencyAgent(Agent):
+    """Emergency: floods (valves), accidents and fires (dispatch); asks transportation for camera evidence and green waves."""
+    axis = "emergency"
+    families = {"water_level", "emergency_call"}
+    skills = {
+        "dispatch_unit": "send responders to a zone (input: zone, incident_type fire | medical_emergency | flood | blackout, "
+                         "reason); the emergency agent decides and calls the Twin's dispatch",
+    }
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.flood_count: Dict[str, int] = {}
+        self.flood_open: Dict[str, datetime] = {}           # zone -> sim time the valves were opened
+        self.valve_checked: set = set()
+        self.dispatched: Dict[Tuple[str, str], datetime] = {}   # (zone, incident_type) -> sim time
+        self.asked_road: Dict[str, str] = {}                 # zone -> open road_status task id
+        self.road_checked: Dict[str, datetime] = {}          # zone -> sim time of the last "no collapse" answer
+        self.accident: Dict[str, dict] = {}                  # zone -> {calls, cameras} of an open accident
+        self.calm: Dict[str, int] = {}
+        self.waves: set = set()                              # zones where we asked transportation for a green wave
+
+    # ------------------------------------------------------------------ detect
+    def detect(self, ev: Event, city: CityView) -> List[Finding]:
+        if ev.origin.family == "water_level":
+            return self._flood(ev, city)
+        return self._calls(ev, city)
+
+    def _flood(self, ev: Event, city: CityView) -> List[Finding]:
+        zone = ev.zone
+        pair = devices_in(zone, "water_level")
+        key = f"emergency:flood:{zone}"
+        if not all(city.usable(d) for d in pair):
+            self.flood_count[zone] = 0
+            return []                                        # one sensor of the pair is not trusted: never act on one
+        v = {d: city.value(d) for d in pair}
+        gap = abs(v[pair[0]] - v[pair[1]])
+        high, clear = self.num("flood_high_m", 7.0), self.num("flood_clear_m", 6.0)
+        evidence = [city.latest[d].reading_id for d in pair]
+        where = Location.of(zone)
+        if zone in self.flood_open:
+            if all(x < clear for x in v.values()):
+                del self.flood_open[zone]
+                self.valve_checked.discard(zone)
+                return [Finding(key, f"Flood in {zone}", "flood", "watch", 0.9,
+                                f"{pair[0]} {v[pair[0]]:.2f} m and {pair[1]} {v[pair[1]]:.2f} m, both below {clear:g} m",
+                                where, {"devices": pair, "readings": evidence}, resolved=True)]
+            return []
+        if gap > self.num("pair_max_gap_m", 2.0):
+            self.flood_count[zone] = 0
+            return []                                        # the pair disagrees: the Guardian decides who lies
+        if all(x > high for x in v.values()) and all(city.rising(d, 3) for d in pair):
+            self.flood_count[zone] = self.flood_count.get(zone, 0) + 1
+        else:
+            self.flood_count[zone] = 0
+        need = int(self.num("flood_samples", 3))
+        if self.flood_count[zone] < need:
+            return []
+        sev = "critical" if any(x > 8.0 for x in v.values()) else "alert"
+        second = ""
+        if self.advisor is not None:
+            adv = self.advisor.flood(zone)
+            if adv:
+                second = f"; emergency engine: flood risk {adv.get('level')} (index {adv.get('risk_index')})"
+        return [Finding(key, f"Flood in {zone}", "flood", sev, 0.9,
+                        f"both water sensors of {zone} above {high:g} m and rising for {self.flood_count[zone]} readings "
+                        f"({pair[0]} {v[pair[0]]:.2f} m, {pair[1]} {v[pair[1]]:.2f} m, {gap:.2f} m apart){second}",
+                        where, {"devices": pair, "readings": evidence, "levels": v})]
+
+    def _calls(self, ev: Event, city: CityView) -> List[Finding]:
+        zone, calls = ev.zone, ev.value() or 0.0
+        need = self.num("accident_calls", 6)
+        key = f"emergency:accident:{zone}"
+        if zone in self.accident:
+            if calls < need / 2:
+                self.calm[zone] = self.calm.get(zone, 0) + 1
+                if self.calm[zone] >= 3:
+                    del self.accident[zone]
+                    self.calm[zone] = 0
+                    return [Finding(key, f"Accident in {zone}", "accident", "info", 0.9,
+                                    f"{ev.origin.device_id} back to {calls:.0f} calls/min", Location.of(zone),
+                                    {"readings": [ev.reading_id]}, resolved=True)]
+            else:
+                self.calm[zone] = 0
+            return []
+        checked = self.road_checked.get(zone)
+        if checked is not None and city.now is not None and (city.now - checked).total_seconds() < self.num("recheck_s", 60):
+            return []                                        # asked a moment ago: no collapse then
+        if calls >= need and zone not in self.asked_road and not self._recent(zone, "medical_emergency", city):
+            t = self.ask("transportation", "road_status", {"zone": zone},
+                         f"{ev.origin.device_id} reports {calls:.0f} emergency calls/min (threshold {need:g}): "
+                         f"is a camera of {zone} showing a collapse of the traffic?", context=key)
+            if t.open:
+                self.asked_road[zone] = t.task_id
+            self._last_calls = {**getattr(self, "_last_calls", {}), zone: (calls, ev.reading_id)}
+        return []
+
+    def _recent(self, zone: str, kind: str, city: CityView) -> bool:
+        at = self.dispatched.get((zone, kind))
+        return at is not None and city.now is not None and (city.now - at).total_seconds() < self.num("dispatch_hold_s", 600)
+
+    # ------------------------------------------------------------------ A2A
+    def on_task_update(self, task, old_state: str, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
+        if task.skill != "road_status":
+            return []
+        zone = self.zone_arg(task)
+        self.asked_road.pop(zone, None)
+        if task.state != "completed" or zone is None:
+            return []
+        collapsed = task.result.get("collapsed") or []
+        calls, rid = getattr(self, "_last_calls", {}).get(zone, (0.0, None))
+        if not collapsed:
+            if city.now is not None:
+                self.road_checked[zone] = city.now
+            return [(Finding(f"emergency:calls:{zone}", f"Emergency calls in {zone}", "calls", "watch", 0.6,
+                             f"{calls:.0f} calls/min in {zone} but no camera shows a collapse of the traffic "
+                             f"({task.note}): no dispatch without camera evidence", Location.of(zone),
+                             {"readings": [rid]}), [])]
+        cams = ", ".join(f"{c['device_id']} {c['flow']:.0f} veh/min (normal {c['normal']:.0f})" for c in collapsed)
+        self.accident[zone] = {"calls": calls, "cameras": [c["device_id"] for c in collapsed]}
+        f = Finding(f"emergency:accident:{zone}", f"Accident in {zone}", "accident", "alert", 0.9,
+                    f"{calls:.0f} emergency calls/min and the traffic collapsed at {cams}", Location.of(zone),
+                    {"readings": [rid] + [c.get("reading_id") for c in collapsed], "cameras": self.accident[zone]["cameras"]})
+        return [(f, self._dispatch(f, zone, "medical_emergency", city))]
+
+    def on_task(self, task, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
+        if task.skill != "dispatch_unit":
+            return super().on_task(task, city)
+        zone, kind = self.zone_arg(task), str(task.input.get("incident_type") or "")
+        if zone is None or kind not in ("fire", "medical_emergency", "flood", "blackout", "air_hazard", "medical_surge"):
+            self.a2a.update(task, "rejected", "dispatch_unit needs a zone (zone-1 .. zone-6) and an incident_type")
+            return []
+        if self._recent(zone, kind, city):
+            self.a2a.update(task, "completed", f"{kind} responders already dispatched to {zone}", {"zone": zone})
+            return []
+        f = Finding(f"emergency:{'fire' if kind == 'fire' else kind}:{zone}", f"{kind.replace('_', ' ').capitalize()} in {zone}",
+                    "fire" if kind == "fire" else kind, "critical" if kind == "fire" else "alert", 0.9,
+                    f"{task.from_agent} asks (A2A): {task.reason}", Location.of(zone),
+                    {"readings": list(task.input.get("readings") or [])[:6]})
+        return [(f, self._dispatch(f, zone, kind, city, a2a_task=task.task_id))]
+
+    def _dispatch(self, f: Finding, zone: str, kind: str, city: CityView, a2a_task: Optional[str] = None) -> List[Plan]:
+        if city.now is not None:
+            self.dispatched[(zone, kind)] = city.now
+        plans = [Plan("dispatch", "dispatch_unit", zone_id=zone, incident_type=kind, priority=0, reversible=False,
+                      reason=f"{f.reason}: send {kind.replace('_', ' ')} responders to {zone}",
+                      parameters={"a2a_task": a2a_task} if a2a_task else {})]
+        if self.p.get("green_wave_on_dispatch", True) and zone not in self.waves:
+            self.waves.add(zone)
+            self.ask("transportation", "green_wave", {"zone": zone, "avoid": f.evidence.get("cameras") or []},
+                     f"{kind.replace('_', ' ')} responders on their way to {zone}: keep its roads flowing", context=f.key)
+        return plans
+
+    # ------------------------------------------------------------------ decide
+    def decide(self, f: Finding, city: CityView) -> List[Plan]:
+        zone = f.location.zone if f.location else None
+        if f.kind == "flood":
+            pair = f.evidence["devices"]
+            if f.resolved:
+                if zone in self.waves:
+                    self.waves.discard(zone)
+                    self.ask("transportation", "end_green_wave", {"zone": zone}, f"flood in {zone} over", context=f.key)
+                return [Plan("set_valve", "close_valve", device_id=d, target_state="half",
+                             reason=f"water back below {self.num('flood_clear_m', 6.0):g} m: {d} valve back to half")
+                        for d in pair]
+            if city.now is not None:
+                self.flood_open[zone] = city.now
+            return [Plan("set_valve", "open_valve", device_id=d, target_state="open", priority=0,
+                         reason=f"{f.reason}: open the drainage valve at {d}") for d in pair]
+        if f.kind == "accident" and f.resolved and zone in self.waves:
+            self.waves.discard(zone)
+            self.ask("transportation", "end_green_wave", {"zone": zone}, f"accident in {zone} cleared", context=f.key)
+        return []
+
+    # ------------------------------------------------------------------ tick: did the valves work?
+    def tick(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
+        out = []
+        for zone, opened in list(self.flood_open.items()):
+            if zone in self.valve_checked or city.now is None:
+                continue
+            if (city.now - opened).total_seconds() < self.num("valve_check_s", 120):
+                continue
+            self.valve_checked.add(zone)
+            limit = self.num("valve_rise_m", 0.3)
+            stuck = []
+            for d in devices_in(zone, "water_level"):
+                rise = city.change_since(d, opened)
+                if rise is not None and rise > limit:
+                    reported = city.actuator(d, "valve_position", "open")
+                    try:
+                        st = city.query("get_device_state", {"device_id": d}) or {}
+                        reported = (st.get("actuator_state") or {}).get("valve_position", reported)
+                    except Exception:
+                        pass
+                    stuck.append((d, rise, reported))
+            if not stuck:
+                continue
+            what = "; ".join(f"{d} reported '{rep}' but its water rose {rise:.2f} m in "
+                             f"{(city.now - opened).total_seconds():.0f} s" for d, rise, rep in stuck)
+            f = Finding(f"emergency:valve_fault:{zone}", f"Valve not responding in {zone}", "valve_fault", "critical", 0.85,
+                        f"actuator discrepancy: {what} (the valve did not really open: tampering or failure)",
+                        Location.of(zone), {"devices": [d for d, _, _ in stuck],
+                                            "readings": [city.latest[d].reading_id for d, _, _ in stuck if d in city.latest]})
+            out.append((f, [Plan("dispatch", "dispatch_unit", zone_id=zone, incident_type="flood", priority=0,
+                                 reversible=False,
+                                 reason=f"{what}: send flood crews to {zone} to open the valve by hand")]))
+        return out
