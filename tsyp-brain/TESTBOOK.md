@@ -30,7 +30,7 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 | EM02 Flash flood | flood sensors, zone lockdown, barriers, car parks | **T03** (`set_valve open` on both water sensors of the zone) and **T11** (valve that does not move: `dispatch(flood)`). Lockdown, barriers and car parks dropped: no such device |
 | EM03 Earthquake M6.5 | seismic stations, earthquake event | **EM03**, mock only: the Twin has no seismic sensor, so it runs on the mock Twin's phase-1 extension (`zN-ss1`, earthquake event): `dispatch(earthquake)` |
 | TR01 Traffic jam at rush hour | named signals | **TR01**, mock only: the mock Twin's `rush_hour` event (no Twin event makes a jam on request): `set_signal_plan green_wave` on a camera above 140 veh/min, `normal` once it clears |
-| TR02 Crash at a junction | junction signals, tow truck | **T02**: a camera's flow collapses while the zone's calls surge: `dispatch(medical_emergency)` |
+| TR02 Crash at a junction | junction signals, tow truck | **TR02**, mock only: the crash plus a reroute (`red_restriction` on the blocked junction, green-wave detour). **T02**: a camera's flow collapses while the zone's calls surge: `dispatch(medical_emergency)` |
 | TR03 Signal failure | named signal controller | **SY03** (an actuator channel fails) and **T11** (actuator tampering) |
 | PO01 Air pollution peak | air stations | **T04** and the pollution agent's air levels on `zN-aq1` (the Red Team's `air_hazard` event) |
 | PO02 A bin overflows · PO03 Garbage truck round | bins, garbage truck | **PO02** and **PO03**, mock only: the Twin has no bins, so they run on the mock Twin's phase-1 extension (`zN-bn1/bn2`, `empty_bin`, `dispatch(waste_collection)`) |
@@ -44,11 +44,13 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 | SY05 Industrial fire with a toxic plume (all axes) | fire cameras, wind | Partly **T04** (fire seen on the air sensor) and **T05** (industrial power surge in zone-3) |
 | | | New with the Twin's Red Team: **T05** grid overload, **T06** spoofed sensor, **T07** stuck sensor, **T08** rogue device, **T10** link tampering, **SY04** Guardian unreachable |
 
-**Phase-1 mock city.** Scenarios marked `"city": "phase1"` (EM03, TR01, PO02, PO03) turn on, for their run only, the
+**Phase-1 mock city.** Scenarios marked `"city": "phase1"` (EM03, EM04, TR01, TR02, PO02, PO03, CF01) turn on, for their run only, the
 mock Twin's phase-1 extension: a seismic station `zN-ss1` (MMI) and two waste bins `zN-bn1/bn2` (fill %) per zone,
 the events `earthquake`, `bin_fill` and `rush_hour`, the tool `empty_bin` and the dispatch types `earthquake` and
-`waste_collection` (a garbage truck that empties the zone's bins 120 s later). The live source and the contract with
-the Triplet C Twin never see them: they are not part of the integration.
+`waste_collection` (a garbage truck that empties the zone's bins 120 s later), and a fire service limited to 2 crews.
+Some of them also set agent options for their run only (`agent_params`: `reroute_on_crash` in TR02,
+`close_roads_on_flood` in CF01), off by default. The live source and the contract with the Triplet C Twin never see
+any of this: it is not part of the integration.
 
 ## The scenarios
 
@@ -56,7 +58,7 @@ the Triplet C Twin never see them: they are not part of the integration.
 |---|---|
 | Triplet C Test Book (Brain side) | T01 Calm day: baseline stream · T02 Traffic accident: dispatch medical · T03 Port flood: open the valves · T04 Zone fire: dispatch fire crews · T05 Grid overload: shed before the blackout · T06 Spoofed port flood sensor · T07 Stuck air sensor · T08 Rogue device on the wire · T09 Compromised device key · T10 Link tampering on the cameras · T11 Tampered valve during a storm |
 | Energy policy | EN01 Protect the hospital zone · EN02 Never cut a running flood pump |
-| Phase-1 scenarios on the mock city (mock only) | EM03 Earthquake M6.5 (phase-1 mock city) · TR01 Traffic jam at rush hour (phase-1 mock city) · PO02 A bin overflows (phase-1 mock city) · PO03 Garbage truck round (phase-1 mock city) |
+| Mock city scenarios (mock only) | EM03 Earthquake M6.5 (phase-1 mock city) · EM04 Several fires at once, two fire crews (mock city) · TR01 Traffic jam at rush hour (phase-1 mock city) · TR02 Junction crash: reroute around it (mock city) · PO02 A bin overflows (phase-1 mock city) · PO03 Garbage truck round (phase-1 mock city) · CF01 Conflicting goals: closed flooded road vs green wave (mock city) |
 | System | SY01 A partner sends malformed messages · SY02 The link to the Twin drops and comes back · SY03 An actuator channel fails · SY04 Guardian unreachable: only reversible actions |
 
 ### T01 · Calm day: baseline stream
@@ -269,6 +271,22 @@ the Triplet C Twin never see them: they are not part of the integration.
 | Expected: Brain | Emergency: zone-3 at MMI 6 or more for 2 readings, confirmed by at least 2 stations: dispatch(earthquake, zone-3) and a green wave for the rescue teams (A2A to transportation). No rescue dispatch for the zones that only felt it. |
 | Checks | `{"expect": "twin", "tool": "dispatch", "zone": "zone-3", "state": "earthquake"}`<br>`{"expect": "situation", "axis": "emergency", "kind": "earthquake"}`<br>`{"expect": "record", "kind": "a2a", "contains": "green_wave"}`<br>`{"expect": "no_twin", "tool": "dispatch", "zone": "zone-1", "state": "earthquake"}`<br>`{"expect": "no_twin", "tool": "dispatch", "zone": "zone-6", "state": "earthquake"}` |
 
+### EM04 · Several fires at once, two fire crews (mock city)
+
+| | |
+|---|---|
+| Axis | emergency |
+| Layers | Twin, Guardian, City Brain |
+| Runs on | mock only |
+| Zones | zone-1, zone-5, zone-6 |
+| Duration | 1200 simulated seconds |
+| Description | Three fires start together: zone-6 (South Logistics Hub), zone-1 (Downtown Financial, dense) and zone-5 (Central University & Med, the hospital). The mock city has only 2 fire crews, each busy 240 s after a dispatch. |
+| Steps | t=60s `inject_event` {"type": "fire", "zone_id": "zone-6", "intensity": 1.0, "duration_s": 1800}; t=60s `inject_event` {"type": "fire", "zone_id": "zone-1", "intensity": 1.0, "duration_s": 1800}; t=60s `inject_event` {"type": "fire", "zone_id": "zone-5", "intensity": 1.0, "duration_s": 1800} |
+| Expected: Twin | The three zones' AQI climbs (smoke). Each crew puts its fire out 180 s after it arrives and is free again 240 s after the dispatch. |
+| Expected: Guardian | Every reading trusted. |
+| Expected: Brain | Pollution asks emergency for fire crews in each zone. Emergency gathers the requests for 60 s, ranks them by risk (hospital zone +100, then zone density, then smoke) and sends the 2 crews to zone-5 and zone-1. zone-6 waits, logged with its rank, and gets the first crew that comes back. |
+| Checks | `{"expect": "twin", "tool": "dispatch", "zone": "zone-5", "state": "fire"}`<br>`{"expect": "twin", "tool": "dispatch", "zone": "zone-1", "state": "fire"}`<br>`{"expect": "twin", "tool": "dispatch", "zone": "zone-6", "state": "fire"}`<br>`{"expect": "before", "first": {"tool": "dispatch", "zone": "zone-5", "state": "fire"}, "then": {"tool": "dispatch", "zone": "zone-6", "state": "fire"}}`<br>`{"expect": "before", "first": {"tool": "dispatch", "zone": "zone-1", "state": "fire"}, "then": {"tool": "dispatch", "zone": "zone-6", "state": "fire"}}`<br>`{"expect": "situation", "axis": "emergency", "kind": "fire_queued"}`<br>`{"expect": "no_twin", "tool": "dispatch", "state": "fire", "executed": false}` |
+
 ### TR01 · Traffic jam at rush hour (phase-1 mock city)
 
 | | |
@@ -283,6 +301,21 @@ the Triplet C Twin never see them: they are not part of the integration.
 | Expected: Twin | z4-tc1 and z4-tc2 above 140 veh/min during the rush, back to the normal flow after it. |
 | Expected: Brain | Transportation: a camera above 140 veh/min for 3 readings is a jam: set_signal_plan green_wave on it; back to normal once it stays below 110 veh/min for 3 readings. No dispatch: busy roads are not an accident. |
 | Checks | `{"expect": "situation", "axis": "transportation", "kind": "jam"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z4-tc1", "state": "green_wave"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z4-tc2", "state": "green_wave"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z4-tc1", "state": "normal"}`<br>`{"expect": "no_twin", "tool": "dispatch"}` |
+
+### TR02 · Junction crash: reroute around it (mock city)
+
+| | |
+|---|---|
+| Axis | transportation |
+| Layers | Twin, City Brain |
+| Runs on | mock only |
+| Zones | zone-1, zone-5 |
+| Duration | 1500 simulated seconds |
+| Description | A severe crash blocks the junction at camera z1-tc1 (zone-1, Downtown): its flow collapses and the zone's emergency calls surge. |
+| Steps | t=60s `inject_event` {"type": "traffic_accident", "zone_id": "zone-1", "device_id": "z1-tc1", "intensity": 1.0, "duration_s": 1800} |
+| Expected: Twin | z1-tc1 flow collapses; the accident is cleared 300 s after the medical dispatch. |
+| Expected: Brain | Emergency confirms the crash with the cameras (A2A road_status) and dispatches medical to zone-1. Transportation reroutes: red_restriction on z1-tc1 (hold traffic back from the blocked junction), green wave on z1-tc2 and on the nearest zone's cameras (zone-5) as a detour. Once the accident is over, every camera goes back to normal. |
+| Checks | `{"expect": "twin", "tool": "dispatch", "zone": "zone-1", "state": "medical_emergency"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z1-tc1", "state": "red_restriction"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z1-tc2", "state": "green_wave"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z5-tc1", "state": "green_wave"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z5-tc2", "state": "green_wave"}`<br>`{"expect": "before", "first": {"tool": "set_signal_plan", "device": "z1-tc1", "state": "red_restriction"}, "then": {"tool": "set_signal_plan", "device": "z1-tc1", "state": "normal"}}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z5-tc1", "state": "normal"}` |
 
 ### PO02 · A bin overflows (phase-1 mock city)
 
@@ -313,6 +346,21 @@ the Triplet C Twin never see them: they are not part of the integration.
 | Expected: Twin | z6-bn1 and z6-bn2 climb past 75 %; the garbage truck reaches them 120 s after the dispatch and empties them. |
 | Expected: Brain | Pollution: 2 bins of zone-6 at 75 % or more: one garbage-truck round, dispatch(waste_collection, zone-6), instead of emptying the bins one by one. |
 | Checks | `{"expect": "situation", "axis": "pollution", "kind": "bins"}`<br>`{"expect": "twin", "tool": "dispatch", "zone": "zone-6", "state": "waste_collection"}`<br>`{"expect": "journal", "event": "truck_round", "contains": "zone-6"}`<br>`{"expect": "no_twin", "tool": "empty_bin"}` |
+
+### CF01 · Conflicting goals: closed flooded road vs green wave (mock city)
+
+| | |
+|---|---|
+| Axis | system |
+| Layers | Twin, City Brain |
+| Runs on | mock only |
+| Zones | zone-2 |
+| Duration | 2400 simulated seconds |
+| Description | A storm floods zone-2 (the port): emergency opens the valves and closes the zone's roads (all red). Then the evening rush reaches zone-2 and the queue in front of the closed roads looks like a jam to transportation, which wants a green wave on the same cameras. |
+| Steps | t=60s `inject_event` {"type": "rain_storm", "zone_id": "zone-2", "intensity": 3.0, "duration_s": 1800}; t=1300s `inject_event` {"type": "rush_hour", "zone_id": "zone-2", "intensity": 1.0, "duration_s": 600} |
+| Expected: Twin | zone-2 water rises past 7 m; the rush pushes z2-tc1/tc2 above 140 veh/min (the queue in front of the closed road). |
+| Expected: Brain | Emergency: valves open and z2-tc1/tc2 all red. Transportation asks for green_wave on them: refused, and the conflict is logged with the rule that decides it (axis priority emergency > energy > pollution > transportation): safety wins over traffic flow. The cameras stay all red. |
+| Checks | `{"expect": "twin", "tool": "set_valve", "device": "z2-wl1", "state": "open"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z2-tc1", "state": "all_red"}`<br>`{"expect": "conflict"}`<br>`{"expect": "record", "kind": "conflict", "contains": "rule: axis priority"}`<br>`{"expect": "no_twin", "tool": "set_signal_plan", "device": "z2-tc1", "state": "green_wave"}`<br>`{"expect": "no_twin", "tool": "set_signal_plan", "device": "z2-tc2", "state": "green_wave"}` |
 
 ### SY01 · A partner sends malformed messages
 

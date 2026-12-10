@@ -54,8 +54,21 @@ def test_mock_twin_has_no_phase1_devices_unless_asked():
     twin.inject_event("earthquake", "zone-3", intensity=6.5, duration_s=60)
     twin.step(30)
     assert twin.devices["z3-ss1"].value > 6.0 > twin.devices["z6-ss1"].value
+    assert twin.request("get_city_state")["units"]["fire_crews"] == {"total": 2, "available": 2, "busy_in": []}
+    twin.request("dispatch", {"incident_type": "fire", "zone_id": "zone-1"})
+    twin.request("dispatch", {"incident_type": "fire", "zone_id": "zone-5"})
+    with pytest.raises(TwinError):
+        twin.request("dispatch", {"incident_type": "fire", "zone_id": "zone-6"})
     twin.set_extended(False)
     assert len(twin.devices) == 42 and not twin.events
+    assert "units" not in twin.request("get_city_state")        # Triplet C has no crew limit: unlimited, as before
+    twin.request("dispatch", {"incident_type": "fire", "zone_id": "zone-6"})
+
+
+def test_new_agent_options_are_off_by_default(tmp_path):
+    cfg = load_config(None, {"source": "mock", "guardian": {"mode": "mock"}, "logs": {"dir": str(tmp_path)}})
+    assert not cfg.agent("transportation").get("reroute_on_crash")
+    assert not cfg.agent("emergency").get("close_roads_on_flood")
 
 
 def test_one_shaking_station_alone_never_dispatches(tmp_path):
@@ -77,5 +90,5 @@ def test_one_shaking_station_alone_never_dispatches(tmp_path):
 
 def test_phase1_scenarios_are_mock_only():
     specs = load_scenarios()
-    for sid in ("EM03", "TR01", "PO02", "PO03"):
+    for sid in ("EM03", "EM04", "TR01", "TR02", "PO02", "PO03", "CF01"):
         assert specs[sid]["city"] == "phase1" and specs[sid]["modes"] == ["mock"]

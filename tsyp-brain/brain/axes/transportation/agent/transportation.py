@@ -14,6 +14,9 @@ A2A skills (answered by this agent, which owns the signals)
     green_wave      responders on their way to a zone: its trusted cameras on green_wave (cameras named in 'avoid',
                     e.g. the crash site, stay as they are)
     end_green_wave  back to normal, unless a jam of this agent still holds that camera
+Reroute (option `reroute_on_crash`, off by default): a green_wave asked for responders with crashed cameras in
+'avoid' also closes the approach to the blocked junction (red_restriction on those cameras) and opens a detour
+(green_wave on the zone's other cameras and on the cameras of the nearest zone); end_green_wave undoes all of it.
 Silent on a calm day (T1) and on contained or missing cameras (T10): only trusted, recent readings count.
 """
 from __future__ import annotations
@@ -41,6 +44,7 @@ class TransportationAgent(Agent):
         self.low: Dict[str, int] = {}
         self.jammed: set = set()
         self.waved: Dict[str, List[str]] = {}       # zone -> cameras on green_wave for responders
+        self.closed: Dict[str, List[str]] = {}      # zone -> crashed cameras held on red_restriction (reroute)
 
     # ------------------------------------------------------------------ helpers
     def normal_flow(self, dev: str, city: CityView) -> float:
@@ -52,6 +56,13 @@ class TransportationAgent(Agent):
         others = [city.value(d) or 0.0 for d in devices_in(city.registry.get(dev, {}).get("zone") or f"zone-{dev[1]}",
                                                            "traffic_camera") if d != dev and city.usable(d)]
         return max([own] + others)
+
+    @staticmethod
+    def _nearest_zone(zone: str) -> str:
+        from citybrain.contracts import ZONE_LATLON, ZONES
+        la, lo = ZONE_LATLON[zone]
+        return min((z for z in ZONES if z != zone),
+                   key=lambda z: (ZONE_LATLON[z][0] - la) ** 2 + ((ZONE_LATLON[z][1] - lo) * 0.8) ** 2)
 
     # ------------------------------------------------------------------ detect
     def detect(self, ev: Event, city: CityView) -> List[Finding]:
@@ -117,14 +128,28 @@ class TransportationAgent(Agent):
             if not use:
                 self.a2a.update(task, "failed", f"no trusted camera of {zone} to put on green wave")
                 return []
+            plans: List[Plan] = []
+            if self.p.get("reroute_on_crash") and avoid:
+                crashed = [d for d in cams if d in avoid]
+                detour_zone = self._nearest_zone(zone)
+                detour = [d for d in devices_in(detour_zone, "traffic_camera") if city.usable(d)]
+                self.closed[zone] = crashed
+                plans += [Plan("set_signal_plan", "reroute_close", device_id=d, target_state="red_restriction", priority=1,
+                               reason=f"{task.reason}: the junction at {d} is blocked by the crash: hold traffic back from it "
+                                      f"(red restriction) and send it round by {', '.join(use)} and {detour_zone}")
+                          for d in crashed]
+                plans += [Plan("set_signal_plan", "reroute_detour", device_id=d, target_state="green_wave", priority=1,
+                               reason=f"{task.reason}: detour around the blocked junction in {zone}: green wave at {d} "
+                                      f"(nearest zone {detour_zone})") for d in detour]
+                use = use + detour
             self.waved[zone] = use
             f = Finding(f"transportation:wave:{zone}", f"Green wave in {zone}", "wave", "info", 0.9,
                         f"{task.from_agent} asks (A2A): {task.reason}", Location.of(zone), {})
-            return [(f, [Plan("set_signal_plan", "green_wave", device_id=d, target_state="green_wave", priority=1,
-                              reason=f"{task.reason}: green wave at {d}", parameters={"a2a_task": task.task_id})
-                         for d in use])]
+            return [(f, plans + [Plan("set_signal_plan", "green_wave", device_id=d, target_state="green_wave", priority=1,
+                                      reason=f"{task.reason}: green wave at {d}", parameters={"a2a_task": task.task_id})
+                                 for d in use if d.startswith(f"z{zone[-1]}-")])]
         if task.skill == "end_green_wave":
-            use = [d for d in self.waved.pop(zone, []) if d not in self.jammed]
+            use = [d for d in self.waved.pop(zone, []) + self.closed.pop(zone, []) if d not in self.jammed]
             self.a2a.update(task, "completed", f"{zone} signals back to normal" if use else f"nothing to undo in {zone}")
             if not use:
                 return []

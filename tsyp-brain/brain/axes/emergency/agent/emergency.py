@@ -20,6 +20,12 @@ decide
                 `quake_samples` readings, confirmed by at least `quake_confirm_stations` stations feeling it
                 (MMI `quake_felt_mmi` or more): dispatch(earthquake, zone) for each zone shaken that hard, and a green
                 wave for the rescue teams (A2A). One station shaking alone is logged and never dispatches.
+    several fires (mock only) when the Twin reports a limited fire service (get_city_state "units.fire_crews", only
+                the mock Twin's phase-1 city does), fire requests are gathered for `fire_rank_window_s` sim-seconds,
+                ranked by risk (protected hospital zone first, then `fire_zone_density`, then the smoke) and the free
+                crews go to the highest-ranked fires; the others wait, logged with their rank, for the next free crew
+    flooded roads (option `close_roads_on_flood`, off by default) the flooded zone's cameras on all_red while the
+                valves work, normal once the water is down
 explain
     every finding and plan names the readings, the threshold and the devices, in plain words
 """
@@ -56,6 +62,7 @@ class EmergencyAgent(Agent):
         self.quake: set = set()                              # zones with rescue teams sent for an earthquake
         self.quake_calm: Dict[str, int] = {}
         self.tremor_noted: set = set()                       # zones where one station alone shook (logged once)
+        self.fire_queue: Dict[str, dict] = {}                # zone -> fire request waiting for its rank and a crew
 
     # ------------------------------------------------------------------ detect
     def detect(self, ev: Event, city: CityView) -> List[Finding]:
@@ -213,11 +220,78 @@ class EmergencyAgent(Agent):
         if self._recent(zone, kind, city):
             self.a2a.update(task, "completed", f"{kind} responders already dispatched to {zone}", {"zone": zone})
             return []
+        units = self._fire_units(city) if kind == "fire" else None
+        if units is not None:                                # a limited fire service: rank the fires first
+            self.fire_queue.setdefault(zone, {"task": task, "since": city.now, "reason": task.reason, "noted": False,
+                                              "readings": list(task.input.get("readings") or [])[:6]})
+            self.a2a.update(task, "working", f"fire in {zone} queued for ranking ({units.get('available')} of "
+                                             f"{units.get('total')} fire crews free)")
+            return []
         f = Finding(f"emergency:{'fire' if kind == 'fire' else kind}:{zone}", f"{kind.replace('_', ' ').capitalize()} in {zone}",
                     "fire" if kind == "fire" else kind, "critical" if kind == "fire" else "alert", 0.9,
                     f"{task.from_agent} asks (A2A): {task.reason}", Location.of(zone),
                     {"readings": list(task.input.get("readings") or [])[:6]})
         return [(f, self._dispatch(f, zone, kind, city, a2a_task=task.task_id))]
+
+    # ------------------------------------------------------------------ several fires, limited crews
+    def _fire_units(self, city: CityView) -> Optional[dict]:
+        """The Twin's fire service, if it says it is limited (the mock Twin's phase-1 city does; Triplet C does not)."""
+        try:
+            st = city.query("get_city_state", {}) or {}
+        except Exception:
+            return None
+        u = (st.get("units") or {}).get("fire_crews") if isinstance(st, dict) else None
+        return u if isinstance(u, dict) and "available" in u else None
+
+    def _fire_score(self, zone: str, city: CityView) -> Tuple[float, str]:
+        density = dict(self.p.get("fire_zone_density") or {})
+        score, why = 0.0, []
+        if zone in (self.cfg.policy.protected_zones or []):
+            score += 100.0
+            why.append("hospital zone (protected) +100")
+        d = float(density.get(zone, 50))
+        score += d
+        why.append(f"density {d:g}")
+        aq = devices_in(zone, "air_quality")
+        aqi = city.value(aq[0]) if aq and city.usable(aq[0]) else None
+        if aqi is not None:
+            score += aqi / 10.0
+            why.append(f"smoke AQI {aqi:.0f} +{aqi / 10.0:.0f}")
+        return score, ", ".join(why)
+
+    def _fires(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
+        if not self.fire_queue or city.now is None:
+            return []
+        first = min(q["since"] for q in self.fire_queue.values() if q["since"] is not None) \
+            if any(q["since"] for q in self.fire_queue.values()) else city.now
+        if (city.now - first).total_seconds() < self.num("fire_rank_window_s", 60):
+            return []                                        # fires starting together are ranked together
+        units = self._fire_units(city) or {"available": len(self.fire_queue), "total": len(self.fire_queue)}
+        free = int(units.get("available") or 0)
+        scored = {z: self._fire_score(z, city) for z in self.fire_queue}
+        ranked = sorted(self.fire_queue, key=lambda z: -scored[z][0])
+        out = []
+        for i, zone in enumerate(ranked):
+            q = self.fire_queue[zone]
+            rank = f"rank {i + 1} of {len(ranked)} (score {scored[zone][0]:.0f}: {scored[zone][1]})"
+            if i < free:
+                del self.fire_queue[zone]
+                if q["noted"]:
+                    out.append((Finding(f"emergency:fire_queued:{zone}", f"Fire in {zone} waiting for a crew", "fire_queued",
+                                        "info", 0.9, f"a fire crew is free: {zone} now gets it ({rank})", Location.of(zone),
+                                        {}, resolved=True), []))
+                f = Finding(f"emergency:fire:{zone}", f"Fire in {zone}", "fire", "critical", 0.9,
+                            f"{q['task'].from_agent} asks (A2A): {q['reason']}; {rank}", Location.of(zone),
+                            {"readings": q["readings"]})
+                out.append((f, self._dispatch(f, zone, "fire", city, a2a_task=q["task"].task_id)))
+            elif not q["noted"]:
+                q["noted"] = True
+                busy = int(units.get("total") or 0) - int(units.get("available") or 0)
+                out.append((Finding(f"emergency:fire_queued:{zone}", f"Fire in {zone} waiting for a crew", "fire_queued",
+                                    "alert", 0.9, f"{rank}: no free fire crew ({busy} of {units.get('total')} busy or "
+                                    f"going to higher-ranked fires); the next free crew goes to the highest-ranked fire",
+                                    Location.of(zone), {"readings": q["readings"]}), []))
+        return out
 
     def _dispatch(self, f: Finding, zone: str, kind: str, city: CityView, a2a_task: Optional[str] = None) -> List[Plan]:
         if city.now is not None:
@@ -240,13 +314,24 @@ class EmergencyAgent(Agent):
                 if zone in self.waves:
                     self.waves.discard(zone)
                     self.ask("transportation", "end_green_wave", {"zone": zone}, f"flood in {zone} over", context=f.key)
-                return [Plan("set_valve", "close_valve", device_id=d, target_state="half",
-                             reason=f"water back below {self.num('flood_clear_m', 6.0):g} m: {d} valve back to half")
-                        for d in pair]
+                plans = [Plan("set_valve", "close_valve", device_id=d, target_state="half",
+                              reason=f"water back below {self.num('flood_clear_m', 6.0):g} m: {d} valve back to half")
+                         for d in pair]
+                if self.p.get("close_roads_on_flood"):
+                    plans += [Plan("set_signal_plan", "open_road", device_id=c, target_state="normal",
+                                   reason=f"water back below {self.num('flood_clear_m', 6.0):g} m: reopen the road at {c}")
+                              for c in devices_in(zone, "traffic_camera")]
+                return plans
             if city.now is not None:
                 self.flood_open[zone] = city.now
-            return [Plan("set_valve", "open_valve", device_id=d, target_state="open", priority=0,
-                         reason=f"{f.reason}: open the drainage valve at {d}") for d in pair]
+            plans = [Plan("set_valve", "open_valve", device_id=d, target_state="open", priority=0,
+                          reason=f"{f.reason}: open the drainage valve at {d}") for d in pair]
+            if self.p.get("close_roads_on_flood"):
+                plans += [Plan("set_signal_plan", "close_road", device_id=c, target_state="all_red", priority=0,
+                               reason=f"{f.reason}: close the flooded roads at {c} (all red) so no car drives into the "
+                                      "water; safety comes before traffic flow")
+                          for c in devices_in(zone, "traffic_camera") if city.usable(c)]
+            return plans
         if f.kind == "earthquake":
             if not f.resolved:
                 return self._dispatch(f, zone, "earthquake", city)
@@ -261,7 +346,7 @@ class EmergencyAgent(Agent):
 
     # ------------------------------------------------------------------ tick: did the valves work?
     def tick(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
-        out = []
+        out = self._fires(city)
         for zone, opened in list(self.flood_open.items()):
             if zone in self.valve_checked or city.now is None:
                 continue

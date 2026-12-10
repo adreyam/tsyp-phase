@@ -27,6 +27,7 @@ Any step and any check may carry "modes": ["mock"] or ["live"].
 "city": "phase1" (mock only) turns on the phase-1 extension for the run: seismic stations zN-ss1, waste bins
 zN-bn1/bn2, the events earthquake, bin_fill and rush_hour, the tool empty_bin and the dispatch types earthquake and
 waste_collection. It is turned off again when the run ends, so every other scenario and the live path never see it.
+"agent_params": {"<axis>": {"<key>": value}} (mock only) sets agent options for that run only (e.g. reroute_on_crash).
 
 Checks (all must pass):
     {"expect": "action", "agent"?, "tool"?, "device"?, "zone"?, "state"?}     an action the Brain sent
@@ -37,6 +38,7 @@ Checks (all must pass):
     {"expect": "value", "device", "below"?|"above"?, "max"?: true}  mock: the device stayed below/above (max over the run)
     {"expect": "decision", "status"?, "tool"?}      a decision record (the brain.decisions message)
     {"expect": "ignored", "device"}   {"expect": "situation", "axis", "kind"?}   {"expect": "feedback_refused"}
+    {"expect": "before", "first": {twin filters}, "then": {twin filters}}   mock: the Twin received first before then
     {"expect": "record", "kind", "contains"}        {"expect": "system", "contains"}   {"expect": "conflict"}   {"expect": "error"}
 """
 from __future__ import annotations
@@ -131,6 +133,15 @@ def evaluate(records: List[dict], checks: List[dict], twin=None, maxima: Optiona
                 hits = [j for j in journal if j.get("event") == c["event"] and c.get("contains", "") in json.dumps(j)]
                 ok = bool(hits) if e == "journal" else not hits
                 got = json.dumps(hits[0]) if hits else f"no {c['event']} in the Twin journal"
+        elif e == "before":
+            if twin is None:
+                ok, got = True, "skipped: needs the mock Twin"
+            else:
+                i1 = next((i for i, j in enumerate(commands) if j.get("executed") and _match_target(j, c["first"])), None)
+                i2 = next((i for i, j in enumerate(commands) if j.get("executed") and _match_target(j, c["then"])), None)
+                ok = i1 is not None and i2 is not None and i1 < i2
+                got = (f"command #{i1 + 1 if i1 is not None else '-'} ({_describe(c['first'])}) then "
+                       f"#{i2 + 1 if i2 is not None else '-'} ({_describe(c['then'])})")
         elif e == "value":
             if maxima is None:
                 ok, got = True, "skipped: needs the mock Twin"
@@ -312,6 +323,10 @@ class ScenarioRunner:
                 if twin is not None:
                     twin.journal.clear()
                 b.orch.fresh_start()
+                if twin is not None:
+                    for axis, params in (spec.get("agent_params") or {}).items():
+                        if axis in b.orch.agents:
+                            b.orch.agents[axis].p.update(params)
                 b.orch.scenario_id = spec["id"]
                 b.source.norm.scenario_id = spec["id"]
                 self.start_seq = b.audit.last_seq
@@ -365,6 +380,9 @@ class ScenarioRunner:
                 if twin is not None:
                     self._reset()
                     self._phase1(False)
+                    for axis in (spec.get("agent_params") or {}):
+                        if axis in b.orch.agents:
+                            b.orch.agents[axis].p = b.cfg.agent(axis)
                     b.source.speed = 1.0
             self.state = self.result["verdict"].lower()
             return self.result

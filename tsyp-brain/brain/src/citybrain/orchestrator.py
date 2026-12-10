@@ -412,6 +412,15 @@ class Orchestrator:
                 self.agents[a.agent].on_refused(a, f"conflict with {winner.agent}", self.city)
                 self._settle(a, False, f"conflict with {winner.agent} on {res}")
                 continue
+            lock = self.locks.get(res)
+            if lock and lock[1] > now and lock[0] != a.agent and self.priority[lock[0]] > self.priority[a.agent] \
+                    and a.target.command not in UNDO_COMMANDS:
+                self.stats["conflicts"] += 1
+                self.audit.write("conflict", a.trace_id, a.source,
+                                 f"conflict on {res}: {a.agent} ({a.target.command}) overrides {lock[0]} ({lock[2]}); "
+                                 f"rule: axis priority {' > '.join(self.cfg.policy.axis_priority)}",
+                                 axis=a.agent, severity="watch", payload={"kept": a.dump(), "overridden": lock[0]},
+                                 scenario_id=ev.scenario_id)
             claimed[res] = a
             out.append(a)
         for a in out:
@@ -429,10 +438,17 @@ class Orchestrator:
             if zone and [s for s in self.city.active("emergency", zone) if s.kind in ("flood", "accident", "fire")]:
                 needs = ", ".join(s.title for s in self.city.active("emergency", zone))
                 return f"conflict: emergency need in zone {zone} ({needs}) vetoes a load-shedding cut by {a.agent}"
+        owner = self.city.situations.get(self.city.owned.get(res) or "")
+        if owner is not None and owner.status != "resolved" and owner.axis != a.agent \
+                and self.priority[owner.axis] < self.priority[a.agent] and a.target.command not in UNDO_COMMANDS:
+            return (f"conflict: {res} is held by {owner.axis} for its active situation '{owner.title}'; rule: axis "
+                    f"priority {' > '.join(self.cfg.policy.axis_priority)}, so {owner.axis} wins over {a.agent} "
+                    "while that situation lasts")
         lock = self.locks.get(res)
         if lock and lock[1] > now and lock[0] != a.agent and self.priority[lock[0]] < self.priority[a.agent] \
                 and a.target.command not in UNDO_COMMANDS:
-            return f"conflict: {res} is held by {lock[0]} ({lock[2]}) for {lock[1] - now:.0f} s more"
+            return (f"conflict: {res} is held by {lock[0]} ({lock[2]}) for {lock[1] - now:.0f} s more; "
+                    f"rule: axis priority {' > '.join(self.cfg.policy.axis_priority)}, so {lock[0]} wins over {a.agent}")
         last = self.sent.get(a.key())
         if last is not None and now - last < self.cfg.policy.cooldown_s and a.action_type != "green_wave":
             # (a green wave follows a moving unit and releases each junction itself: its own hysteresis)

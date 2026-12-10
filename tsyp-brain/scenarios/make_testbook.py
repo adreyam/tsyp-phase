@@ -47,7 +47,7 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 | EM02 Flash flood | flood sensors, zone lockdown, barriers, car parks | **T03** (`set_valve open` on both water sensors of the zone) and **T11** (valve that does not move: `dispatch(flood)`). Lockdown, barriers and car parks dropped: no such device |
 | EM03 Earthquake M6.5 | seismic stations, earthquake event | **EM03**, mock only: the Twin has no seismic sensor, so it runs on the mock Twin's phase-1 extension (`zN-ss1`, earthquake event): `dispatch(earthquake)` |
 | TR01 Traffic jam at rush hour | named signals | **TR01**, mock only: the mock Twin's `rush_hour` event (no Twin event makes a jam on request): `set_signal_plan green_wave` on a camera above 140 veh/min, `normal` once it clears |
-| TR02 Crash at a junction | junction signals, tow truck | **T02**: a camera's flow collapses while the zone's calls surge: `dispatch(medical_emergency)` |
+| TR02 Crash at a junction | junction signals, tow truck | **TR02**, mock only: the crash plus a reroute (`red_restriction` on the blocked junction, green-wave detour). **T02**: a camera's flow collapses while the zone's calls surge: `dispatch(medical_emergency)` |
 | TR03 Signal failure | named signal controller | **SY03** (an actuator channel fails) and **T11** (actuator tampering) |
 | PO01 Air pollution peak | air stations | **T04** and the pollution agent's air levels on `zN-aq1` (the Red Team's `air_hazard` event) |
 | PO02 A bin overflows · PO03 Garbage truck round | bins, garbage truck | **PO02** and **PO03**, mock only: the Twin has no bins, so they run on the mock Twin's phase-1 extension (`zN-bn1/bn2`, `empty_bin`, `dispatch(waste_collection)`) |
@@ -61,11 +61,13 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 | SY05 Industrial fire with a toxic plume (all axes) | fire cameras, wind | Partly **T04** (fire seen on the air sensor) and **T05** (industrial power surge in zone-3) |
 | | | New with the Twin's Red Team: **T05** grid overload, **T06** spoofed sensor, **T07** stuck sensor, **T08** rogue device, **T10** link tampering, **SY04** Guardian unreachable |
 
-**Phase-1 mock city.** Scenarios marked `"city": "phase1"` (EM03, TR01, PO02, PO03) turn on, for their run only, the
+**Phase-1 mock city.** Scenarios marked `"city": "phase1"` (EM03, EM04, TR01, TR02, PO02, PO03, CF01) turn on, for their run only, the
 mock Twin's phase-1 extension: a seismic station `zN-ss1` (MMI) and two waste bins `zN-bn1/bn2` (fill %) per zone,
 the events `earthquake`, `bin_fill` and `rush_hour`, the tool `empty_bin` and the dispatch types `earthquake` and
-`waste_collection` (a garbage truck that empties the zone's bins 120 s later). The live source and the contract with
-the Triplet C Twin never see them: they are not part of the integration.
+`waste_collection` (a garbage truck that empties the zone's bins 120 s later), and a fire service limited to 2 crews.
+Some of them also set agent options for their run only (`agent_params`: `reroute_on_crash` in TR02,
+`close_roads_on_flood` in CF01), off by default. The live source and the contract with the Triplet C Twin never see
+any of this: it is not part of the integration.
 
 ## The scenarios
 

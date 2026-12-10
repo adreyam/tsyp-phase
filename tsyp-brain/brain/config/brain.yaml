@@ -81,12 +81,22 @@ agents:
     quake_dispatch_mmi: 6.0         # a zone shaking this hard gets rescue teams: dispatch(earthquake)
     quake_confirm_stations: 2       # ... only if at least this many stations feel it (one station alone never dispatches)
     quake_samples: 2
+    fire_rank_window_s: 60          # limited fire crews (mock phase-1 city): fires within this many sim s are ranked together
+    fire_zone_density:              # ... risk weight per zone (the protected hospital zone gets +100 on top)
+      zone-1: 90                    # Downtown Financial
+      zone-5: 80                    # Central University & Med
+      zone-4: 70                    # West Residential Hills
+      zone-2: 50                    # Port & Coastal Harbor
+      zone-3: 40                    # North Industrial Park
+      zone-6: 30                    # South Logistics Hub
+    close_roads_on_flood: false     # true: all_red on a flooded zone's cameras (scenario CF01 turns it on)
   transportation:
     jam_flow: 140                   # veh/min held for jam_samples readings -> green_wave on that camera
     jam_samples: 3
     clear_flow: 110
     clear_samples: 3
     collapse_ratio: 0.5             # a camera below this share of its normal flow (own median, the zone's other camera) collapsed
+    reroute_on_crash: false         # true: close the crashed junction and green-wave a detour (scenario TR02 turns it on)
   pollution:
     aqi_watch: 100
     aqi_alert: 150                  # AQI above this, rising, for persist_samples readings -> emergency fire dispatch (A2A)

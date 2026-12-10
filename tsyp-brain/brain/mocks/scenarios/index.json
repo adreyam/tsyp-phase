@@ -27,12 +27,15 @@
     },
     {
       "axis": "phase1",
-      "title": "Phase-1 scenarios on the mock city (mock only)",
+      "title": "Mock city scenarios (mock only)",
       "scenarios": [
         "EM03",
+        "EM04",
         "TR01",
+        "TR02",
         "PO02",
-        "PO03"
+        "PO03",
+        "CF01"
       ]
     },
     {

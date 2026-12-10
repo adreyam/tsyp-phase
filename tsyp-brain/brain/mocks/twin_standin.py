@@ -23,7 +23,9 @@ It copies what the Brain can see of the real Twin (github.com/anon3452/Triplet-C
 - **Phase-1 extension (mock only, off by default):** `set_extended(True)` adds what the phase-1 Test Book had and the
   Triplet C Twin does not: a seismic station `zN-ss1` (MMI) and two waste bins `zN-bn1/bn2` (fill %) per zone, the
   events earthquake, bin_fill and rush_hour, the tool `empty_bin`, and the dispatch types earthquake and
-  waste_collection (a garbage truck that empties the zone's bins 120 s later). Only scenarios marked
+  waste_collection (a garbage truck that empties the zone's bins 120 s later), and a limited fire service:
+  FIRE_CREWS crews, each busy CREW_BUSY_S after a dispatch(fire), shown in get_city_state "units" (a dispatch(fire)
+  with no free crew is refused: NO_UNIT_AVAILABLE). Only scenarios marked
   "city": "phase1" turn it on, and the runner turns it off again when they end.
 
 Not modelled: Ed25519 keys, the ground-truth ledger and the Twin's own Red Team REST API. Signatures are
@@ -57,6 +59,8 @@ PLAN_FACTOR = {"normal": 1.0, "green_wave": 1.15, "red_restriction": 0.55, "all_
 EVENT_TYPES = ("rain_storm", "traffic_accident", "fire", "grid_overload", "air_hazard")
 EXT_EVENT_TYPES = ("earthquake", "bin_fill", "rush_hour")    # phase-1 extension (mock only)
 TRUCK_DELAY_S = 120.0                                       # a garbage truck reaches the zone's bins after this
+FIRE_CREWS = 2                                              # fire crews of the phase-1 city
+CREW_BUSY_S = 240.0                                         # a crew puts the fire out (180 s) and drives back
 
 
 def zone_km(a: str, b: str) -> float:
@@ -146,6 +150,7 @@ class MockTwin:
         self._n = 0
         self.extended = False                          # phase-1 extension (seismic, bins, truck, rush hour)
         self.trucks: Dict[str, dict] = {}              # zone -> {countdown, dispatch_id}
+        self.crews: List[dict] = []                    # fire crews out: {zone_id, busy_s, dispatch_id}
 
     def set_extended(self, on: bool) -> None:
         """Add (or remove) the phase-1 devices: zN-ss1 seismic station, zN-bn1/bn2 waste bins. Mock only."""
@@ -166,6 +171,7 @@ class MockTwin:
             for e in [e for e in self.events.values() if e["type"] in EXT_EVENT_TYPES]:
                 self.events.pop(e["id"], None)
             self.trucks.clear()
+            self.crews.clear()
 
     # ------------------------------------------------------------------ clock and physics
     def hour(self) -> float:
@@ -203,7 +209,10 @@ class MockTwin:
             target = base * d.variety * PLAN_FACTOR.get(d.actuator["signal_plan"], 1.0)
             rush = self._ev("rush_hour", zone=d.zone_id)
             if rush:
-                target = max(target, 180.0 * rush["intensity"] * d.variety * PLAN_FACTOR.get(d.actuator["signal_plan"], 1.0))
+                # a green wave drains more cars; a closed road does not empty the camera: the queue backs up in front of it
+                plan = d.actuator["signal_plan"]
+                target = max(target, 180.0 * rush["intensity"] * d.variety * (PLAN_FACTOR.get(plan, 1.0)
+                                                                              if plan in ("normal", "green_wave") else 1.0))
             acc = self._ev("traffic_accident", device=d.device_id)
             if acc:
                 target *= 1.0 - 0.7 * min(1.0, acc["elapsed"] / 60.0)
@@ -290,6 +299,12 @@ class MockTwin:
                 if e["type"] == "bin_fill" and e["zone_id"] == d.zone_id and e.get("device_id") in (None, d.device_id):
                     rate += 0.05 * e["intensity"]
             d.value = self._clip(d, d.value + rate * dt + 0.01 * math.sqrt(dt) * self.physics.gauss(0, 1))
+        for c in list(self.crews):
+            c["busy_s"] -= dt
+            if c["busy_s"] <= 0:
+                self.crews.remove(c)
+                self.journal.append({"ts": iso_s(self.now), "event": "crew_back", "zone_id": c["zone_id"],
+                                     "dispatch_id": c["dispatch_id"]})
         for z, t in list(self.trucks.items()):
             t["countdown"] -= dt
             if t["countdown"] > 0:
@@ -435,6 +450,7 @@ class MockTwin:
         for z in ZONES:
             self.dispatches[z].clear()
         self.trucks.clear()
+        self.crews.clear()
 
     def commands(self, caller: Optional[str] = None) -> List[dict]:
         return [j for j in self.journal if j.get("event") == "command" and (caller is None or j.get("caller") == caller)]
@@ -481,9 +497,13 @@ class MockTwin:
                 "ts": iso_s(self.now)}
 
     def _t_get_city_state(self) -> dict:
-        return {"sim_time": iso_s(self.now), "total_devices": len(self.devices),
-                "zones": {z: {"name": ZONE_NAMES[z], "active_dispatches": len(self.dispatches[z]),
-                              "devices": [d.device_id for d in self.devices.values() if d.zone_id == z]} for z in ZONES}}
+        out = {"sim_time": iso_s(self.now), "total_devices": len(self.devices),
+               "zones": {z: {"name": ZONE_NAMES[z], "active_dispatches": len(self.dispatches[z]),
+                             "devices": [d.device_id for d in self.devices.values() if d.zone_id == z]} for z in ZONES}}
+        if self.extended:                              # phase-1 extension: the fire service has a limited number of crews
+            out["units"] = {"fire_crews": {"total": FIRE_CREWS, "available": FIRE_CREWS - len(self.crews),
+                                           "busy_in": [c["zone_id"] for c in self.crews]}}
+        return out
 
     def _t_get_reading(self, reading_id: str) -> dict:
         for r in self.last_readings.values():
@@ -502,8 +522,13 @@ class MockTwin:
             raise err("ZONE_NOT_FOUND", f"Zone '{zone_id}' does not exist.", list(ZONES))
         if not re.match(r"^[a-z_]{1,32}$", incident_type or ""):
             raise err("INVALID_INCIDENT_TYPE", f"Invalid incident_type '{incident_type}'.", list(INCIDENT_TYPES))
+        if self.extended and incident_type == "fire" and len(self.crews) >= FIRE_CREWS:
+            self._cmd("dispatch", False, incident_type=incident_type, zone_id=zone_id, refused_code="NO_UNIT_AVAILABLE")
+            raise err("NO_UNIT_AVAILABLE", f"No fire crew available ({FIRE_CREWS} of {FIRE_CREWS} busy).")
         self._n += 1
         did = f"disp-{self._n:06x}"
+        if self.extended and incident_type == "fire":
+            self.crews.append({"zone_id": zone_id, "busy_s": CREW_BUSY_S, "dispatch_id": did})
         self.dispatches[zone_id].append({"dispatch_id": did, "incident_type": incident_type})
         for e in self.events.values():
             if e["zone_id"] != zone_id or e.get("countdown") is not None:

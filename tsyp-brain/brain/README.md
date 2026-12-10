@@ -44,7 +44,7 @@ brain/
 ```bash
 pip install -r brain/requirements.txt
 python brain/run_brain.py                 # source from config (mock by default): http://127.0.0.1:8500/v1/status
-python scenarios/run.py --all             # the 21 Test Book scenarios, one .jsonl log + one .txt report each in logs/
+python scenarios/run.py --all             # the 24 Test Book scenarios, one .jsonl log + one .txt report each in logs/
 python -m pytest brain/tests brain/control_center/tests -q
 ```
 
@@ -114,4 +114,7 @@ out on `brain.decisions`. No REST actuator URL is used.
 - EM03 (earthquake), TR01 (rush-hour jam), PO02 and PO03 (bins, garbage truck) are phase-1 scenarios that run only on
   the mock Twin's phase-1 extension (`"city": "phase1"`: seismic stations `zN-ss1`, bins `zN-bn1/bn2`, `empty_bin`,
   `dispatch(earthquake | waste_collection)`). It is on only during those runs; the live path never sees it.
+- EM04 (several fires, 2 crews), TR02 (junction crash, reroute) and CF01 (conflicting goals) also run only on the mock
+  city. The fire ranking applies only when the Twin reports a limited fire service (the mock city does); the reroute
+  and the flooded-road closure are agent options off by default (`reroute_on_crash`, `close_roads_on_flood`).
 - Garbage bins are not in the Twin yet; the pollution engine's waste features stay in its own tab until they are.
