@@ -1,51 +1,57 @@
 {
   "groups": [
     {
-      "axis": "triplet-c",
-      "title": "Triplet C Test Book (Brain side)",
+      "axis": "emergency",
+      "title": "Emergency",
       "scenarios": [
-        "T01",
         "T02",
         "T03",
-        "T04",
-        "T05",
         "T06",
-        "T07",
-        "T08",
-        "T09",
+        "T11",
+        "EM03",
+        "EM04"
+      ]
+    },
+    {
+      "axis": "transportation",
+      "title": "Transportation",
+      "scenarios": [
         "T10",
-        "T11"
+        "TR01",
+        "TR02"
+      ]
+    },
+    {
+      "axis": "pollution",
+      "title": "Pollution",
+      "scenarios": [
+        "T04",
+        "T07",
+        "PO02",
+        "PO03"
       ]
     },
     {
       "axis": "energy",
-      "title": "Energy policy",
+      "title": "Energy",
       "scenarios": [
+        "T05",
+        "T09",
         "EN01",
         "EN02"
-      ]
-    },
-    {
-      "axis": "phase1",
-      "title": "Mock city scenarios (mock only)",
-      "scenarios": [
-        "EM03",
-        "EM04",
-        "TR01",
-        "TR02",
-        "PO02",
-        "PO03",
-        "CF01"
       ]
     },
     {
       "axis": "system",
       "title": "System",
       "scenarios": [
+        "T01",
+        "T08",
         "SY01",
         "SY02",
         "SY03",
-        "SY04"
+        "SY04",
+        "CF01"
       ]
     }
   ]

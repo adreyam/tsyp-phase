@@ -729,3 +729,30 @@ pre.result {
 .zb-sum { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); }
 .zb-sum .warn { color: var(--alert); }
 @media (max-width: 520px) { .zb-grid { grid-template-columns: 1fr; padding: 8px; } }
+
+/* city map (schematic) */
+.city-map { width: 100%; height: auto; display: block; font-family: var(--f-text); }
+.city-map .mp-zid { fill: var(--text); font-size: 14px; font-weight: 600; }
+.city-map .mp-zname { fill: var(--muted); font-size: 12px; }
+.city-map .mp-dk { fill: var(--muted); font-size: 10px; }
+.city-map .mp-dv { fill: var(--text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.city-map .mp-q { fill: var(--critical); font-size: 10px; font-weight: 700; }
+.city-map .mp-badge { fill: #fff; font-size: 11px; font-weight: 600; }
+.city-map .mp-sit { cursor: pointer; }
+.city-map .mp-sit-t { fill: #fff; font-size: 11px; font-weight: 600; }
+.city-map .mp-hub-t { fill: var(--text); font-size: 12px; font-weight: 600; }
+.city-map .mp-cmd { animation: mp-pulse 1.4s ease-in-out infinite; }
+@keyframes mp-pulse { 50% { stroke-width: 5; } }
+@media (prefers-reduced-motion: reduce) { .city-map .mp-cmd { animation: none; } }
+/* timeline: the chain reading -> Guardian -> decision -> action -> Twin answer */
+.tl-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 6px; font-size: 11px; }
+.tl-chain i { color: var(--muted); font-style: normal; }
+.tl-step { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.tl-step.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.tl-step.bad { color: var(--alert); border-color: color-mix(in srgb, var(--alert) 50%, transparent); background: color-mix(in srgb, var(--alert) 10%, transparent); }
+.tl-step.wait { color: var(--watch); border-color: color-mix(in srgb, var(--watch) 50%, transparent); }
+.tl-step.skip { opacity: .45; }
+.scen-axis-run { width: 100%; margin: 0 0 8px; padding: 6px 10px; border-radius: var(--radius-ctl); border: 1px dashed var(--line); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.scen-axis-run:hover:not(:disabled) { border-color: var(--focus); color: var(--text); }
+.scen-axis-run:disabled { opacity: .45; cursor: default; }
+.scen-axis-run.on { border-style: solid; border-color: var(--focus); color: var(--focus); }

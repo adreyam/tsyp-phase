@@ -3,6 +3,8 @@ Run a Test Book scenario with one command (spec R2). Each run writes logs/<ID>-<
 
     python scenarios/run.py T03             the Brain alone with its mocks (Twin + Guardian stand-ins), in this process
     python scenarios/run.py --all           every scenario, one log each, a PASS/FAIL table at the end
+    python scenarios/run.py --axis energy   every scenario of one axis (emergency, transportation, pollution, energy,
+                                            system); --list shows them grouped by axis
     python scenarios/run.py --list          the scenarios
     python scenarios/run.py T03 --server    play it on the running Brain (python brain/run_brain.py), e.g. so the
                                             control center shows it; with source: live, the Red Team API triggers it on the real Twin
@@ -23,7 +25,7 @@ sys.path[:0] = [os.path.join(ROOT, "brain", "src"), os.path.join(ROOT, "brain")]
 
 from citybrain.brain import Brain  # noqa: E402
 from citybrain.config import ConfigError, load_config  # noqa: E402
-from citybrain.scenario import ScenarioRunner, load_scenarios  # noqa: E402
+from citybrain.scenario import ScenarioRunner, load_index, load_scenarios  # noqa: E402
 
 
 def run_local(spec: dict, cfg_path) -> dict:
@@ -70,15 +72,23 @@ def main(argv=None) -> int:
     ap.add_argument("ids", nargs="*")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--axis", choices=[g.get("axis") for g in load_index()], help="every scenario of one axis")
     ap.add_argument("--server", action="store_true", help="play on the running Brain (live or mock source)")
     ap.add_argument("--config", default=None)
     a = ap.parse_args(argv)
     sc = load_scenarios()
-    if a.list or (not a.ids and not a.all):
-        for s in sc.values():
-            print(f"{s['id']:6} {' + '.join(s.get('layers', [])):32} {s.get('name')}  [{', '.join(s.get('modes', ['mock']))}]")
+    if a.list or (not a.ids and not a.all and not a.axis):
+        for g in load_index():
+            print(f"\n{g.get('title') or g.get('axis')}  (--axis {g.get('axis')})")
+            for sid in g["scenarios"]:
+                s = sc.get(sid)
+                if s:
+                    print(f"  {s['id']:6} {' + '.join(s.get('layers', [])):32} {s.get('name')}  [{', '.join(s.get('modes', ['mock']))}]")
         return 0
-    ids = list(sc) if a.all else [i.upper() for i in a.ids]
+    if a.axis:
+        ids = [sid for g in load_index() if g.get("axis") == a.axis for sid in g["scenarios"] if sid in sc]
+    else:
+        ids = list(sc) if a.all else [i.upper() for i in a.ids]
     unknown = [i for i in ids if i not in sc]
     if unknown:
         print(f"unknown scenario(s): {', '.join(unknown)} (see --list)", file=sys.stderr)

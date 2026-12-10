@@ -36,7 +36,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .brain import Brain
-from .contracts import ZONE_NAMES, ZONES, A2ATask, explain_validation, json_schemas
+from .contracts import ZONE_LATLON, ZONE_NAMES, ZONES, A2ATask, explain_validation, json_schemas
 from .scenario import load_index, load_scenarios, run_in_background
 
 
@@ -104,7 +104,7 @@ def make_handler(brain: Brain):
                     with brain.lock:
                         devices = brain.source.devices()
                         sits = [x.view() for x in brain.orch.city.active()]
-                        zones = {z: {"name": ZONE_NAMES[z], "devices": [d for d in devices if d.get("zone") == z],
+                        zones = {z: {"name": ZONE_NAMES[z], "lat": ZONE_LATLON[z][0], "lon": ZONE_LATLON[z][1], "devices": [d for d in devices if d.get("zone") == z],
                                      "situations": [x for x in sits if x.get("zone") == z],
                                      "dispatches": (brain.source.snapshot() or {}).get("active_dispatches", {}).get(z, 0)}
                                  for z in ZONES}

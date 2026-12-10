@@ -115,6 +115,8 @@ class Orchestrator:
         self.set_advisors(self.advisors)
         self.city.situations.clear()
         self.city.owned.clear()
+        self.city.quarantine.clear()       # refilled from the Guardian's own list on the next event: a device quarantined
+                                           # in an earlier run (T10) must not stay quarantined in the next one
         self.sent.clear()
         self.desired.clear()
         self.locks.clear()

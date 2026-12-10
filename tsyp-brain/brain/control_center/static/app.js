@@ -919,9 +919,10 @@
     pollution: { name: "Pollution", hue: "var(--air)" },
     energy: { name: "Energy", hue: "var(--energy)" },
   };
+  const GROUP_HUE = { system: "var(--text-2)" };          // Test Book group that is not an axis
   const FEED_EXTRA = { emergency: { name: "Emergency", hue: "var(--emergency)" } };
   const FAM_AXIS = { water_level: "emergency", emergency_call: "emergency", traffic_camera: "transportation",
-                     air_quality: "pollution", power_load: "energy" };
+                     air_quality: "pollution", power_load: "energy", seismic: "emergency", waste_bin: "pollution" };
   const CB_STATUS = { active: "Active", contained: "Contained", blocked: "Blocked", resolved: "Resolved" };
   const ZONE_IDS = ["zone-1", "zone-2", "zone-3", "zone-4", "zone-5", "zone-6"];
   S.cb = { view: null, map: null, tl: [], tlLast: 0, scen: null, trace: null };
@@ -992,6 +993,8 @@
     power_load: { name: "Load", unit: "MW", axis: "energy", act: "grid_state", lv: v => v > 114 ? 3 : v > 108 ? 2 : v > 100 ? 1 : 0 },
     air_quality: { name: "AQI", unit: "", axis: "pollution", act: null, lv: v => v >= 200 ? 3 : v >= 150 ? 2 : v >= 100 ? 1 : 0 },
     emergency_call: { name: "Calls", unit: "/min", axis: "emergency", act: null, lv: v => v >= 12 ? 3 : v >= 6 ? 2 : v >= 4 ? 1 : 0 },
+    seismic: { name: "Seismic", unit: "MMI", axis: "emergency", act: null, lv: v => v >= 6 ? 3 : v >= 5 ? 2 : v >= 4 ? 1 : 0 },
+    waste_bin: { name: "Bin", unit: "%", axis: "pollution", act: null, lv: v => v >= 90 ? 3 : v >= 75 ? 2 : v >= 60 ? 1 : 0 },
   };
   const ZB_LVL = ["ok", "watch", "alert", "critical"];
   function zbLevel(d) {
@@ -1091,10 +1094,13 @@
       }
     }
     const mock = rs.some(r => r.source === "mock");
+    const vd = rs.find(r => r.kind === "verdict"), vbad = vd && /untrusted|quarantined|suspect|no verdict/i.test(vd.summary);
+    const step = (label, st) => `<span class="tl-step ${st}">${label}</span>`;
+    const chain = `<div class="tl-chain">${step("Reading", ev ? "done" : "skip")}<i>→</i>${step("Guardian", vd ? (vbad ? "bad" : "done") : "skip")}<i>→</i>${step("Decision", dec ? "done" : refused.length ? "bad" : "skip")}<i>→</i>${step("Action", acts.length ? "done" : refused.length ? "bad" : "skip")}<i>→</i>${step("Twin answer", feeds.length ? (failed.length ? "bad" : "done") : acts.length ? "wait" : "skip")}</div>`;
     return `<li class="cb-tl-trace ${t === S.cb.trace ? "on" : ""} ${mock ? "is-mock" : ""}" data-trace="${esc(t)}" style="--hue:${ax.hue}">
       <div class="cb-tl-head"><span class="tl-axis">${esc(ax.name)}</span><span class="tl-title">${esc(tlHuman(head.title))}</span>
         <span class="tl-badge ${badge[1]}">${esc(badge[0])}</span><span class="spacer"></span>${cbSrcTag(rs[0].source)}<time>${hms(rs[0].ts)}</time></div>
-      <ol>${lines.map(([k, label, text, when, raw]) => `<li class="${k}"><b>${label}</b><span class="tl-text">${raw ? text : esc(text)}</span>${when ? `<time>${when}</time>` : ""}</li>`).join("")}</ol>
+      ${chain}<ol>${lines.map(([k, label, text, when, raw]) => `<li class="${k}"><b>${label}</b><span class="tl-text">${raw ? text : esc(text)}</span>${when ? `<time>${when}</time>` : ""}</li>`).join("")}</ol>
       <div class="tl-id">decision id <code>${esc(t)}</code> · click to show it on the map</div></li>`;
   }
   function cbTimeline() {
@@ -1110,7 +1116,9 @@
       if (r.trace_id && TL_KINDS[r.kind]) { if (!traces.has(r.trace_id)) traces.set(r.trace_id, []); traces.get(r.trace_id).push(r); }
       else if (r.kind === "system" || r.kind === "error") loose.push(r);
     }
-    const important = rs => rs.some(r => ["action", "a2a", "conflict", "ignored"].includes(r.kind) || ["alert", "critical"].includes(r.severity));
+    // routine camera checks (road_status with no collapse) are not alerts: they stay under "Everything"
+    const important = rs => rs.some(r => ["action", "conflict", "ignored"].includes(r.kind) || ["alert", "critical"].includes(r.severity)
+      || (r.kind === "a2a" && !/road_status/.test(r.summary)));
     let list = [...traces.entries()].filter(([, rs]) => rs.some(r => r.kind !== "event" && r.kind !== "verdict"))
       .filter(([, rs]) => S.cb.tlAll || important(rs))
       .map(([t, rs]) => ({ t, rs, last: rs[rs.length - 1].seq }));
@@ -1141,7 +1149,13 @@
     };
     const byId = Object.fromEntries(sc.map(s => [s.id, s]));
     const groups = (S.cb.scen && S.cb.scen.groups) || [{ axis: "all", title: "Scenarios", scenarios: sc.map(s => s.id) }];
-    const html = sc.length ? groups.map(g => `<div class="cb-book-col"><h3 style="--hue:${(CB_AXES[g.axis] || {}).hue || "var(--muted)"}">${esc(g.title || g.axis)}</h3>
+    const q = S.cb.queue;
+    const runAll = g => {
+      const n = g.scenarios.filter(id => byId[id] && (byId[id].modes || ["mock"]).includes(live ? "live" : "mock")).length;
+      if (q && q.axis === g.axis) return `<button type="button" class="scen-axis-run on" data-cbaxis-stop="1">Running ${q.done + 1} of ${q.ids.length} · stop the series</button>`;
+      return `<button type="button" class="scen-axis-run" data-cbaxis="${esc(g.axis)}" ${n && !q ? "" : "disabled"}>▶ Run all ${n} in a row</button>`;
+    };
+    const html = sc.length ? groups.map(g => `<div class="cb-book-col"><h3 style="--hue:${(CB_AXES[g.axis] || {}).hue || GROUP_HUE[g.axis] || "var(--muted)"}">${esc(g.title || g.axis)}</h3>${runAll(g)}
         ${g.scenarios.filter(id => byId[id]).map(id => btn(byId[id])).join("")}</div>`).join("")
       : `<div class="feed-empty">The City Brain is not reachable: start it with <code>python brain/run_brain.py</code>.</div>`;
     if (host._html !== html) { host.innerHTML = html; host._html = html; }
@@ -1155,22 +1169,148 @@
     catch (err) { toast(`Could not start ${b.dataset.cbscen}: ${String(err.message).slice(0, 160)}`, true); }
   });
 
+  // ------------------------------------------------------------------ city map (schematic): zones, devices, incidents,
+  // commands and contained devices, live from /api/brain/map. Positions keep the zones' real relative places.
+  const MAP_W = 1200, MAP_H = 600, ZW = 236, ZH = 124;
+  const MAP_POS = { "zone-5": [470, 115], "zone-3": [790, 105], "zone-4": [180, 300], "zone-1": [480, 330],
+                    "zone-2": [1025, 285], "zone-6": [760, 500] };
+  const MAP_HUB = [770, 300];
+  const MAP_ROADS = [["zone-4", "zone-5"], ["zone-4", "zone-1"], ["zone-5", "zone-1"], ["zone-5", "zone-3"], ["zone-3", "zone-2"],
+                     ["zone-1", "zone-6"], ["zone-6", "zone-2"], ["zone-1", "zone-3"]];
+  const SIT_LABEL = { flood: "flood", accident: "accident", fire: "fire", fire_queued: "fire, waiting for a crew", air: "air quality",
+    overload: "grid overload", jam: "traffic jam", valve_fault: "valve fault", earthquake: "earthquake", tremor: "one station shaking",
+    bins: "bins full", bin_full: "bin full", calls: "emergency calls", wave: "green wave", untrusted: "untrusted data" };
+  const LVL_COL = ["var(--ok)", "var(--watch)", "var(--alert)", "var(--critical)"];
+  function actLabel(a) {
+    const t = a.target || {};
+    return t.tool === "dispatch" ? `dispatch ${String(t.incident_type || "").replace(/_/g, " ")}` : `${t.device_id} → ${String(t.target_state || "").replace(/_/g, " ")}`;
+  }
+  function cityMap(m) {
+    if (!m || !m.zones) return `<div class="feed-empty">Waiting for the City Brain orchestrator (python brain/run_brain.py, port 8500)…</div>`;
+    const q = m.quarantined || {}, blocked = m.blocked || {};
+    const now = Date.now();
+    const recent = (m.actions || []).map(x => x.action).filter(a => a && a.ts && now - Date.parse(a.ts) < 30000).slice(-14);
+    let g = `<defs><marker id="mp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text-2)"/></marker></defs>`;
+    g += `<rect x="0" y="0" width="${MAP_W}" height="${MAP_H}" rx="10" fill="var(--cb-ground)"/>`;
+    for (const [a, b] of MAP_ROADS) {
+      const [x1, y1] = MAP_POS[a], [x2, y2] = MAP_POS[b];
+      g += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--cb-road)" stroke-width="14" stroke-linecap="round"/>
+            <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--cb-lane)" stroke-width="1.5" stroke-dasharray="8 8"/>`;
+    }
+    // commands of the last 30 s: an arrow from the Brain to the zone, fading with age
+    const perZone = {};
+    for (const a of recent) {
+      const z = (a.target || {}).zone_id || (a.location || {}).zone || ("zone-" + String((a.target || {}).device_id || "z?")[1]);
+      if (!MAP_POS[z]) continue;
+      const age = (now - Date.parse(a.ts)) / 30000, op = Math.max(0.25, 1 - age);
+      const k = perZone[z] = (perZone[z] || 0) + 1;
+      if (k > 1) continue;
+      const [x2, y2] = MAP_POS[z], [x1, y1] = MAP_HUB;
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+      const ex = x2 - ux * Math.min(ZW, ZH) * 0.55, ey = y2 - uy * Math.min(ZW, ZH) * 0.55;
+      const col = (CB_AXES[a.agent] || {}).hue || "var(--text-2)";
+      g += `<g opacity="${op.toFixed(2)}"><line x1="${x1 + ux * 40}" y1="${y1 + uy * 40}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="3" marker-end="url(#mp-arrow)" class="mp-cmd"><title>${esc(a.agent)}: ${esc(actLabel(a))} because ${esc(a.reason)}</title></line></g>`;
+    }
+    // the Brain hub
+    const [hx, hy] = MAP_HUB;
+    g += `<g class="mp-hub"><circle cx="${hx}" cy="${hy}" r="38" fill="var(--raised)" stroke="var(--focus)" stroke-width="2"/>
+          <text x="${hx}" y="${hy - 3}" text-anchor="middle" class="mp-hub-t">City</text><text x="${hx}" y="${hy + 13}" text-anchor="middle" class="mp-hub-t">Brain</text></g>`;
+    for (const z of ZONE_IDS) {
+      const zz = m.zones[z] || { devices: [], situations: [] }, [cx, cy] = MAP_POS[z];
+      const x = cx - ZW / 2, y = cy - ZH / 2;
+      const devs = zz.devices || [];
+      const worst = Math.max(0, ...devs.map(zbLevel));
+      const sits = (zz.situations || []).filter(s => s.status !== "resolved" && s.kind !== "wave" && s.kind !== "calls");
+      const sitWorst = Math.max(-1, ...sits.map(s => sevRank[s.severity] ?? 0));
+      const lvl = Math.max(worst, sitWorst);
+      g += `<g class="mp-zone"><rect x="${x}" y="${y}" width="${ZW}" height="${ZH}" rx="10" fill="var(--panel)" stroke="${LVL_COL[lvl]}" stroke-width="${lvl >= 2 ? 3 : 1.5}"/>
+        <text x="${x + 12}" y="${y + 20}" class="mp-zid">${esc(z)}</text><text x="${x + 70}" y="${y + 20}" class="mp-zname">${esc(zz.name || "")}</text>`;
+      if (zz.dispatches) g += `<g><rect x="${x + ZW - 74}" y="${y + ZH + 6}" width="64" height="18" rx="9" fill="var(--emergency)"/><text x="${x + ZW - 42}" y="${y + ZH + 19}" text-anchor="middle" class="mp-badge">${zz.dispatches} unit${zz.dispatches > 1 ? "s" : ""} out</text></g>`;
+      // devices: one chip each, coloured by level; contained ones greyed with a cross; quarantined ones outlined red
+      const per = 5, cw = 42, ch = 34, gx = x + 10, gy = y + 32;
+      devs.forEach((d, i) => {
+        const cxx = gx + (i % per) * (cw + 3), cyy = gy + Math.floor(i / per) * (ch + 4);
+        const lv = zbLevel(d), t = ZB_TYPES[d.family] || {}, act = t.act ? (d.actuator_state || {})[t.act] : null;
+        const contained = (d.status && d.status !== "ok") || blocked[d.id];
+        const quar = q[d.id] || d.status === "quarantined";
+        const fill = contained ? "var(--sunken)" : lv > 0 ? `color-mix(in srgb, ${LVL_COL[lv]} 30%, var(--raised))` : "var(--raised)";
+        const stroke = quar ? "var(--critical)" : contained ? "var(--muted)" : lv > 0 ? LVL_COL[lv] : "var(--line)";
+        const abn = act && !["normal", "half", "grid_a"].includes(act);
+        const tip = `${d.id} ${t.name || d.family}: ${d.value ?? "–"} ${t.unit || ""}${act ? " · " + act : ""}${contained ? " · " + (d.status !== "ok" ? d.status : "not used: " + blocked[d.id]) : ""}`;
+        g += `<g><title>${esc(tip)}</title><rect x="${cxx}" y="${cyy}" width="${cw}" height="${ch}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${quar ? 2 : 1}"/>
+          <text x="${cxx + cw / 2}" y="${cyy + 13}" text-anchor="middle" class="mp-dk">${esc(String(d.id).split("-")[1])}</text>
+          <text x="${cxx + cw / 2}" y="${cyy + 27}" text-anchor="middle" class="mp-dv">${d.value == null ? "–" : fmt(Number(d.value), Number(d.value) < 10 ? 1 : 0)}</text>
+          ${abn ? `<circle cx="${cxx + cw - 5}" cy="${cyy + 5}" r="4" fill="var(--focus)"><title>${esc(act)}</title></circle>` : ""}
+          ${contained ? `<line x1="${cxx + 4}" y1="${cyy + 4}" x2="${cxx + cw - 4}" y2="${cyy + ch - 4}" stroke="var(--muted)" stroke-width="1.5"/>` : ""}
+          ${quar ? `<text x="${cxx + 6}" y="${cyy + 11}" class="mp-q">Q</text>` : ""}</g>`;
+      });
+      // incidents: pills under the zone
+      sits.slice(0, 3).forEach((s, i) => {
+        const label = `${SIT_LABEL[s.kind] || s.kind}${s.status === "contained" ? " · handled" : ""}`;
+        const w = Math.min(ZW, 14 + label.length * 6.4), py = y + ZH + 6 + i * 21;
+        const col = (CB_AXES[s.axis] || {}).hue || "var(--muted)";
+        g += `<g class="mp-sit" data-sit="${esc(s.id)}"><title>${esc(s.title)}: ${esc(s.reason)}</title><rect x="${x}" y="${py}" width="${w}" height="18" rx="9" fill="${col}" opacity="${s.status === "contained" ? 0.55 : 0.95}"/>
+          <text x="${x + 9}" y="${py + 13}" class="mp-sit-t">${esc(label)}</text></g>`;
+      });
+    }
+    return `<svg class="city-map" viewBox="0 0 ${MAP_W} ${MAP_H + 70}" role="img" aria-label="City map: zones, devices, incidents and commands">${g}</svg>`;
+  }
+
+  // one axis' scenarios, one after the other (the Brain plays one scenario at a time)
+  async function runAxis(axis) {
+    const live = S.cb.view?.status?.source === "live";
+    const sc = Object.fromEntries(((S.cb.scen && S.cb.scen.scenarios) || []).map(s => [s.id, s]));
+    const g = ((S.cb.scen && S.cb.scen.groups) || []).find(x => x.axis === axis); if (!g) return;
+    const ids = g.scenarios.filter(id => sc[id] && (sc[id].modes || ["mock"]).includes(live ? "live" : "mock"));
+    S.cb.queue = { axis, ids, done: 0, results: [] };
+    toast(`Running the ${ids.length} ${g.title} scenarios in a row`);
+    for (const id of ids) {
+      if (!S.cb.queue || S.cb.queue.stop) break;
+      try { await postJSON(`/api/brain/scenarios/${id}/run`, {}); } catch (err) { S.cb.queue.results.push(`${id}: not started`); S.cb.queue.done++; continue; }
+      const t0 = Date.now(), limit = (Number(sc[id].duration_s) || 600) * 1000 + 180000;
+      await new Promise(r => setTimeout(r, 1500));
+      while (Date.now() - t0 < limit) {
+        const v = await getJSON("/api/brain").catch(() => null);
+        const run = v && v.running;
+        if (run && run.id === id && !["running", "starting"].includes(run.state)) { S.cb.queue.results.push(`${id}: ${String(run.result || run.state).toUpperCase()}`); break; }
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      S.cb.queue.done++;
+    }
+    const res = S.cb.queue ? S.cb.queue.results : [];
+    S.cb.queue = null; cbScen();
+    toast(`${g.title}: ${res.join(" · ") || "stopped"}`);
+  }
+  document.addEventListener("click", async e => {
+    const b = e.target.closest && e.target.closest("[data-cbaxis],[data-cbaxis-stop]"); if (!b || b.disabled) return;
+    if (b.dataset.cbaxisStop) { if (S.cb.queue) S.cb.queue.stop = true; await postJSON("/api/scenarios/stop", {}).catch(() => {}); return; }
+    runAxis(b.dataset.cbaxis);
+  });
+
   function mountCity() {
     $("title").textContent = "City";
     $("content").innerHTML = `
+      <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>City map</h2><span class="faint">zones, devices, incidents and the Brain's commands of the last 30 s · hover anything for details</span><span class="spacer"></span><span class="zb-sum" id="mp-sum"></span></div>
+        <div id="mp-map"></div>
+        <div class="cb-legend"><span><i style="background:var(--ok)"></i>normal</span><span><i style="background:var(--watch)"></i>watch</span><span><i style="background:var(--alert)"></i>alert</span><span><i style="background:var(--critical)"></i>critical</span>
+          <span><i style="background:var(--sunken);outline:1px solid var(--muted)"></i>contained / not used (crossed)</span><span><i style="background:transparent;outline:2px solid var(--critical)"></i>quarantined (Q)</span>
+          <span><i style="background:var(--focus);border-radius:50%"></i>actuator not in its normal state</span><span><i style="background:var(--emergency)"></i>arrow: command sent · pill: open incident</span></div></section>
       <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>Triplet C city: what the Brain receives</h2><span class="spacer"></span>
         <span class="zb-sum" id="zb-sum"></span></div><div id="zb-board"></div>
         <div class="cb-legend"><span><i style="background:var(--ok)"></i>normal</span><span><i style="background:var(--watch)"></i>watch</span>
           <span><i style="background:var(--alert)"></i>alert threshold</span><span><i style="background:var(--critical)"></i>critical</span>
           <span><i style="background:var(--muted)"></i>contained by the Guardian / not used</span>
           <span class="faint">Thresholds are the agents' own (water 7 m, load 108 MW, AQI 150, calls 6/min). An actuator tag shows a non-normal state.</span></div></section>
-      <section class="panel"><div class="panel-head"><h2>Brain Test Book</h2><span class="spacer"></span><span class="faint">the Brain side of Triplet C T1–T11 plus Brain checks · simulated time · one log per run in logs/</span></div><div class="cb-book" id="cb-scen"></div></section>
+      <section class="panel"><div class="panel-head"><h2>Brain Test Book, by axis</h2><span class="spacer"></span><span class="faint">one click plays a scenario on the running Brain · simulated time · one log per run in logs/ · same groups as <code>python scenarios/run.py --axis &lt;axis&gt;</code></span></div><div class="cb-book" id="cb-scen"></div></section>
       <section class="panel"><div class="panel-head"><h2>Live timeline</h2><span class="faint">each card: what happened, why, the commands sent and the Twin's answer</span><span class="spacer"></span><div class="chips" id="cb-tl-filter"><button class="chip" type="button" data-tlf="important" aria-pressed="true">Actions &amp; alerts</button><button class="chip" type="button" data-tlf="all" aria-pressed="false">Everything</button></div></div><ul class="cb-tl" id="cb-tl"></ul></section>
       <section class="panel"><div class="panel-head"><h2>Agents talking to each other (A2A)</h2><span class="spacer"></span><span class="faint" id="cb-a2a-sum">one axis asks another; the owner of the actuators decides how</span></div>
         <div class="cb-a2a"><ul class="cb-a2a-list" id="cb-a2a"><li class="feed-empty">No A2A message yet.</li></ul><div class="cb-a2a-cards" id="cb-a2a-cards"></div></div></section>`;
     updateCity();
   }
   function updateCity() {
+    const mp = $("mp-map"), mh = cityMap(S.cb.map);
+    if (mp && mp._html !== mh) { mp.innerHTML = mh; mp._html = mh; }
+    if ($("mp-sum")) $("mp-sum").innerHTML = zbSummary(S.cb.map);
     const h = $("zb-board"), html = zbBoard(S.cb.map);
     if (h && h._html !== html) { h.innerHTML = html; h._html = html; }
     if ($("zb-sum")) $("zb-sum").innerHTML = zbSummary(S.cb.map);
