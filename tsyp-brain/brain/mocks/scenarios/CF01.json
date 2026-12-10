@@ -15,7 +15,7 @@
   "description": "A storm floods zone-2 (the port): emergency opens the valves and closes the zone's roads (all red). Then the evening rush reaches zone-2 and the queue in front of the closed roads looks like a jam to transportation, which wants a green wave on the same cameras.",
   "expected": {
     "twin": "zone-2 water rises past 7 m; the rush pushes z2-tc1/tc2 above 140 veh/min (the queue in front of the closed road).",
-    "brain": "Emergency: valves open and z2-tc1/tc2 all red. Transportation asks for green_wave on them: refused, and the conflict is logged with the rule that decides it (axis priority emergency > energy > pollution > transportation): safety wins over traffic flow. The cameras stay all red."
+    "brain": "Emergency: valves open and z2-tc1/tc2 all red. Transportation asks for green_wave on them: refused, and the conflict is logged with the rule that decides it (axis priority emergency > energy > pollution > transportation): safety wins over traffic flow. The cameras stay all red. The closed roads' low traffic is not taken for a crash: no medical dispatch."
   },
   "duration_s": 2400,
   "modes": [
@@ -74,6 +74,12 @@
       "tool": "set_signal_plan",
       "device": "z2-tc2",
       "state": "green_wave"
+    },
+    {
+      "expect": "no_twin",
+      "tool": "dispatch",
+      "zone": "zone-2",
+      "state": "medical_emergency"
     }
   ]
 }

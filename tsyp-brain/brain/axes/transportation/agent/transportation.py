@@ -112,6 +112,11 @@ class TransportationAgent(Agent):
                 if not city.usable(d):
                     rows.append({"device_id": d, "usable": False, "why": city.blocked.get(d) or city.status.get(d, "no data")})
                     continue
+                plan = city.actuator(d, "signal_plan", "normal")
+                if plan in ("all_red", "red_restriction"):
+                    # the Brain itself closed this road: its low flow is expected, it is not evidence of a crash
+                    rows.append({"device_id": d, "usable": False, "why": f"signal plan {plan}: low flow is expected"})
+                    continue
                 flow, normal = city.value(d) or 0.0, self.normal_flow(d, city)
                 row = {"device_id": d, "usable": True, "flow": round(flow, 1), "normal": round(normal, 1),
                        "reading_id": city.latest[d].reading_id}
