@@ -54,7 +54,7 @@
   // ------------------------------------------------------------------ routing
   function parseRoute() {
     const parts = (location.hash.replace(/^#\/?/, "") || "overview").split("/");
-    const view = ["overview", "city", "waste", "air", "energy", "transport", "agents", "log"].includes(parts[0]) ? parts[0] : "overview";
+    const view = ["overview", "city", "emergency", "waste", "air", "energy", "transport", "agents", "log"].includes(parts[0]) ? parts[0] : "overview";
     const sub = parts[1] || (DOMAINS[view] ? "twin" : "");
     return { view, sub };
   }
@@ -79,7 +79,7 @@
       `<a href="#/overview" class="plain"${S.route.view === "overview" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Overview</span></a>
        <a href="#/city" class="plain"${S.route.view === "city" ? ' aria-current="page"' : ""}><span class="hue" style="background:var(--emergency)"></span><span class="label">City</span></a>
        <div class="nav-group">Domains</div>
-       ${item("waste", "Waste")}${item("air", "Air quality")}${item("energy", "Energy")}${item("transport", "Transport")}
+       ${emergencyNav()}${item("waste", "Waste")}${item("air", "Air quality")}${item("energy", "Energy")}${item("transport", "Transport")}
        <div class="nav-group">Supervision</div>
        <a href="#/agents" class="plain"${S.route.view === "agents" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Agents</span></a>
        <a href="#/log" class="plain"${S.route.view === "log" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Decision log</span></a>`;
@@ -89,6 +89,63 @@
       const on = l?.online;
       return `<div><span>${esc(n)}</span><span><span class="dot ${on ? "ok" : "offline"}"></span> ${on ? `${fmt(l.latency_ms)} ms` : "offline"}</span></div>`;
     }).join("");
+  }
+
+  // Emergency has no separate axis engine wired in: the City Brain orchestrator's emergency agent runs it,
+  // so its nav entry and page read the orchestrator (/api/brain, /api/brain/map, /api/brain/timeline).
+  function emergencySituations() {
+    const m = S.cb?.map;
+    if (m && Array.isArray(m.situations)) return m.situations.filter(x => x.axis === "emergency");
+    return (S.cb?.view?.top?.emergency || []).filter(x => x.status !== "resolved");
+  }
+  function emergencyNav() {
+    const on = !!S.overview?.links?.brain?.online;
+    const sits = emergencySituations();
+    const worst = Math.max(-1, ...sits.map(x => sevRank[x.severity] ?? 0));
+    const st = !on ? "offline" : worst >= 3 ? "critical" : worst >= 2 ? "alert" : worst >= 1 ? "watch" : "ok";
+    const hl = !on ? "City Brain offline" : sits.length ? `${sits.length} open incident${sits.length > 1 ? "s" : ""}` : "No incident";
+    const current = S.route.view === "emergency" ? ' aria-current="page"' : "";
+    return `<a href="#/emergency"${current}>
+        <span class="hue" style="background:var(--emergency)"></span><span class="label">Emergency</span>
+        <span class="dot ${st}" title="${STATUS_WORD[st]}"></span><span class="sr">${STATUS_WORD[st]}</span>
+        <span class="headline">${esc(hl)}</span></a>`;
+  }
+  function mountEmergency() {
+    $("title").textContent = "Emergency";
+    $("content").innerHTML = `
+      <div class="domain-head"><span class="hue" style="background:var(--emergency)"></span><h2 class="title">Emergency</h2><span id="epill"></span><span class="headline" id="ehl"></span></div>
+      <div class="tw-note">Floods, accidents, fires and earthquakes are handled by the City Brain orchestrator's emergency agent (detect, decide, act, explain), refreshed every second. No separate emergency engine is wired into this control center yet.</div>
+      <div class="figures" id="e-fig"></div>
+      <div class="grid-2">
+        <section class="panel"><div class="panel-head"><h2>Open incidents</h2></div><ul class="feed" id="e-sit"></ul></section>
+        <section class="panel"><div class="panel-head"><h2>Dispatches, valves and requests to other axes</h2></div><ul class="feed" id="e-act"></ul></section>
+      </div>
+      <section class="panel"><div class="panel-head"><h2>Emergency sensors</h2><span class="spacer"></span><span class="zb-sum" id="e-sum"></span></div><div id="e-board"></div></section>`;
+    updateEmergency();
+  }
+  function updateEmergency() {
+    if (!$("e-sit")) return;
+    const on = !!S.overview?.links?.brain?.online, m = S.cb?.map, sits = emergencySituations();
+    const worst = Math.max(-1, ...sits.map(x => sevRank[x.severity] ?? 0));
+    $("epill").innerHTML = pill(!on ? "offline" : worst >= 3 ? "critical" : worst >= 2 ? "alert" : worst >= 1 ? "watch" : "ok");
+    $("ehl").textContent = !on ? "Start the City Brain (start_brain) and this page fills in." : sits.length ? `${sits.length} open incident(s)` : "No incident: the city is calm.";
+    const tl = (S.cb?.tl || []).filter(r => r.axis === "emergency");
+    const acts = tl.filter(r => r.kind === "action");
+    const disp = Object.values(m?.zones || {}).reduce((n, z) => n + (z.dispatches || 0), 0);
+    $("e-fig").innerHTML = figure(sits.length, "open incidents") + figure(acts.filter(r => /dispatch/.test(r.summary)).length, "dispatches sent")
+      + figure(acts.filter(r => /set_valve/.test(r.summary)).length, "valve commands") + figure(disp, "units out in the city (Twin)");
+    const sh = sits.length ? sits.map(x => `<li class="feed-item" data-sit="${esc(x.id)}"><time>${hms(x.updated)}</time><span class="sev ${esc(x.severity)}"></span>
+      <span><b>${esc(x.title)}</b> ${esc(x.status)}${x.source === "mock" ? " · mock" : ""}<br><span class="faint">${esc(x.reason)}</span></span></li>`).join("")
+      : `<li class="feed-empty">${on ? "No open incident." : "The City Brain is offline."}</li>`;
+    if ($("e-sit")._html !== sh) { $("e-sit").innerHTML = sh; $("e-sit")._html = sh; }
+    const rows = tl.filter(r => ["action", "feedback", "conflict", "ignored"].includes(r.kind)
+      || (r.kind === "a2a" && !/road_status/.test(r.summary))).slice(-40).reverse();   // camera checks are frequent: City page
+    const ah = rows.length ? rows.map(r => `<li class="feed-item"><time>${hms(r.ts)}</time><span class="sev ${esc(r.severity)}"></span>
+      <span>${cbSrcTag(r.source)}<b>${esc(r.kind)}</b> ${esc(r.summary)}</span></li>`).join("") : `<li class="feed-empty">No emergency action yet.</li>`;
+    if ($("e-act")._html !== ah) { $("e-act").innerHTML = ah; $("e-act")._html = ah; }
+    const bh = zbBoard(m, ["water_level", "emergency_call", "seismic"]);
+    if ($("e-board")._html !== bh) { $("e-board").innerHTML = bh; $("e-board")._html = bh; }
+    $("e-sum").innerHTML = zbSummary(m);
   }
 
   function setLive() {
@@ -1137,9 +1194,9 @@
   }
   async function pollBrain(view, tick) {
     const jobs = [getJSON("/api/brain").then(v => { S.cb.view = v; })];
-    const live = view === "city" || view === "overview" || (DOMAINS[view] && S.route.sub === "twin");
-    if (live) jobs.push(getJSON("/api/brain/map").then(v => { S.cb.map = v; }));
-    if (view === "city" || (DOMAINS[view] && S.route.sub === "twin")) {
+    const live = view === "city" || view === "overview" || view === "emergency" || (DOMAINS[view] && S.route.sub === "twin");
+    if (live || tick % 3 === 0) jobs.push(getJSON("/api/brain/map").then(v => { S.cb.map = v; }));
+    if (view === "city" || view === "emergency" || (DOMAINS[view] && S.route.sub === "twin")) {
       jobs.push(getJSON(`/api/brain/timeline?after=${S.cb.tlLast}`).then(v => {
         if (v.last < S.cb.tlLast) S.cb.tl = [];
         S.cb.tl = S.cb.tl.concat(v.items.filter(r => r.seq > S.cb.tlLast)).slice(-3000); S.cb.tlLast = v.last;
@@ -1189,6 +1246,7 @@
     const { view, sub } = S.route;
     if (view === "overview") mountOverview();
     else if (view === "city") mountCity();
+    else if (view === "emergency") mountEmergency();
     else if (DOMAINS[view]) mountDomain(view, sub);
     else if (view === "agents") mountAgents();
     else if (view === "log") mountLog();
@@ -1199,6 +1257,7 @@
     const { view, sub } = S.route;
     if (view === "overview") { updateOverview(); renderScen(); updateLiveStrip(); }
     if (view === "city") updateCity();
+    if (view === "emergency") updateEmergency();
     if (DOMAINS[view]) {
       updateDomainHead(view);
       if (sub === "live") ({ waste: updateWaste, air: updateAir, energy: updateEnergy, transport: updateTransport })[view]();
