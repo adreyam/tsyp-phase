@@ -1256,6 +1256,294 @@
     return `<svg class="city-map" viewBox="0 0 ${MAP_W} ${MAP_H + 70}" role="img" aria-label="City map: zones, devices, incidents and commands">${g}</svg>`;
   }
 
+  // ------------------------------------------------------------------ grid city map: a 10 x 10 block city (rows A-J,
+  // columns 1-10) with streets, districts and landmarks. The 6 mock zones own blocks of it; every mock device has a
+  // fixed spot. Static layer drawn once, live layer redrawn from /api/brain/map. Fully offline (plain SVG).
+  const GM = { O: 36, P: 100, S: 18 };
+  GM.B = GM.P - GM.S; GM.W = GM.O * 2 + GM.P * 10;
+  const GM_ROWS = "ABCDEFGHIJ";
+  // zones as cell rectangles [col0, row0, col1, row1] (0-based, inclusive)
+  const GM_ZONES = {
+    "zone-4": { r: [0, 0, 1, 6], label: "WEST RESIDENTIAL HILLS", base: "res" },
+    "zone-5": { r: [2, 0, 6, 2], label: "UNIVERSITY & MED", base: "res" },
+    "zone-3": { r: [7, 0, 9, 2], label: "NORTH INDUSTRIAL PARK", base: "ind" },
+    "zone-1": { r: [2, 3, 6, 6], label: "DOWNTOWN FINANCIAL", base: "com" },
+    "zone-2": { r: [7, 3, 9, 9], label: "PORT & COASTAL HARBOR", base: "ware" },
+    "zone-6": { r: [0, 7, 6, 9], label: "SOUTH LOGISTICS HUB", base: "ware" },
+  };
+  // landmark blocks: type, label, the units they send
+  const GM_MARKS = {
+    A3: ["school", "N. School"], B4: ["campus", "University"], B6: ["fire", "Fire St. 1"], C4: ["park"], C6: ["hospital", "Central Hospital"],
+    A7: ["park"], A8: ["power", "N. Substation"], C10: ["park"],
+    B1: ["park"], C2: ["police", "North Police"], F1: ["park"],
+    E5: ["brain", "City Brain HQ"], E7: ["parking", "Parking"], G4: ["park"],
+    F9: ["fire", "Fire St. 2"], G8: ["police", "South Police"], I9: ["port", "Container Port"], J9: ["port", "Container Port"],
+    H2: ["power", "S. Substation"], H5: ["hospital", "South Medical"], J4: ["depot", "Waste Depot"], H1: ["ind"], I1: ["ind"], H7: ["park"],
+  };
+  const GM_WATER = ["D10", "E10", "F10", "G10", "H10", "I10", "J10"];   // the harbour, east of zone-2
+  const GM_ICON = { fire: "🚒", hospital: "✚", police: "🚓", school: "🎓", campus: "🏛", power: "⚡", depot: "♻", brain: "◉", parking: "P", port: "⚓" };
+  // device spots: a block ("E4") or a crossing ("+F4": the top-left corner of block F4)
+  const GM_DEV = {
+    "zone-1": { tc1: "+F4", tc2: "+F6", aq1: "D4", ec1: "E4", pl1: "D6", ss1: "G3", wl1: "G5", wl2: "G6", bn1: "F5", bn2: "E6" },
+    "zone-2": { tc1: "+E9", tc2: "+H9", aq1: "D8", ec1: "G8", pl1: "E8", ss1: "I8", wl1: "H9", wl2: "J9", bn1: "F8", bn2: "J8" },
+    "zone-3": { tc1: "+B9", tc2: "+C10", aq1: "A9", ec1: "C9", pl1: "A8", ss1: "B10", wl1: "C8", wl2: "C10", bn1: "A10", bn2: "B8" },
+    "zone-4": { tc1: "+D2", tc2: "+F2", aq1: "A1", ec1: "C2", pl1: "E1", ss1: "E2", wl1: "G1", wl2: "B1", bn1: "D1", bn2: "F2" },
+    "zone-5": { tc1: "+B5", tc2: "+C7", aq1: "A4", ec1: "C6", pl1: "A7", ss1: "B3", wl1: "C3", wl2: "A6", bn1: "B4", bn2: "C5" },
+    "zone-6": { tc1: "+I3", tc2: "+I6", aq1: "H3", ec1: "H5", pl1: "H2", ss1: "J1", wl1: "I1", wl2: "I7", bn1: "J4", bn2: "J6" },
+  };
+  const GM_HSTREET = { 3: "NORTH ROAD", 5: "CENTRAL AVENUE", 7: "SOUTH ROAD" };
+  const GM_VSTREET = { 2: "WEST STREET", 5: "MARKET STREET", 8: "EAST STREET" };
+  const GM_UNIT = { fire: ["fire", "#e5484d", "fire crew"], fire_queued: ["fire", "#e5484d", "fire crew"], accident: ["hospital", "#f2f4f7", "ambulance"],
+    calls: ["hospital", "#f2f4f7", "ambulance"], earthquake: ["fire", "#f59e0b", "rescue team"], flood: ["fire", "#f59e0b", "rescue team"],
+    bins: ["depot", "#2fb7a3", "garbage truck"], bin_full: ["depot", "#2fb7a3", "garbage truck"] };
+  const gmCell = id => ({ c: Number(id.slice(1)) - 1, r: GM_ROWS.indexOf(id[0]) });
+  const gmBlock = (c, r) => [GM.O + c * GM.P + GM.S / 2, GM.O + r * GM.P + GM.S / 2];
+  const gmCross = (c, r) => [GM.O + c * GM.P, GM.O + r * GM.P];
+  function gmZoneOf(c, r) { for (const [z, v] of Object.entries(GM_ZONES)) { const [a, b, x, y] = v.r; if (c >= a && c <= x && r >= b && r <= y) return z; } return null; }
+  function gmZoneBox(z) { const [a, b, x, y] = GM_ZONES[z].r; return [GM.O + a * GM.P + 4, GM.O + b * GM.P + 4, (x - a + 1) * GM.P - 8, (y - b + 1) * GM.P - 8]; }
+  function gmZoneCenter(z) { const [x, y, w, h] = gmZoneBox(z); return [x + w / 2, y + h / 2]; }
+  function gmDevPos(z, key) {
+    const spot = (GM_DEV[z] || {})[key]; if (!spot) return null;
+    if (spot[0] === "+") { const { c, r } = gmCell(spot.slice(1)); return { x: gmCross(c, r)[0], y: gmCross(c, r)[1], cross: true }; }
+    const { c, r } = gmCell(spot), [x, y] = gmBlock(c, r);
+    const off = { aq: [.2, .8], bn: [.8, .8], ec: [.2, .8], pl: [.2, .8], ss: [.8, .8], wl: [.8, .8] }[key.slice(0, 2)] || [.8, .8];
+    if (GM_MARKS[spot] && !["park", "ind"].includes(GM_MARKS[spot][0])) return { x: x + 13, y: y + 13, cross: false, mark: true };   // keep the landmark's label readable
+    return { x: x + GM.B * off[0], y: y + GM.B * off[1], cross: false };
+  }
+  // a small deterministic random so the city looks the same on every load
+  function gmRand(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+  function gmBlockSvg(type, x, y, label, rnd) {
+    const B = GM.B; let g = "";
+    const bg = { res: "var(--gm-res)", park: "var(--gm-park)", com: "var(--gm-com)", ind: "var(--gm-ind)", ware: "var(--gm-ware)", water: "var(--gm-water)" }[type] || "var(--gm-res)";
+    g += `<rect x="${x}" y="${y}" width="${B}" height="${B}" rx="6" fill="${bg}" class="gm-blk"/>`;
+    if (type === "res") {
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (rnd() > .18)
+        g += `<rect x="${x + 9 + j * 23}" y="${y + 9 + i * 23}" width="${14 + rnd() * 5}" height="${12 + rnd() * 5}" rx="2" fill="var(--gm-house${(i + j) % 2})"/>`;
+    } else if (type === "park") {
+      for (let i = 0; i < 9; i++) g += `<circle cx="${x + 12 + rnd() * (B - 24)}" cy="${y + 12 + rnd() * (B - 24)}" r="${5 + rnd() * 6}" fill="var(--gm-tree)"/>`;
+      g += `<path d="M${x + 6} ${y + B * .7} Q${x + B / 2} ${y + B * .4} ${x + B - 6} ${y + B * .62}" stroke="var(--gm-path)" stroke-width="3" fill="none"/>`;
+    } else if (type === "com") {
+      const n = rnd() > .5 ? 1 : 2;
+      if (n === 1) g += `<rect x="${x + 12}" y="${y + 12}" width="${B - 24}" height="${B - 24}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/><rect x="${x + B / 2 - 5}" y="${y + B / 2 - 5}" width="10" height="10" fill="var(--gm-tower-l)"/>`;
+      else g += `<rect x="${x + 9}" y="${y + 9}" width="${B / 2 - 13}" height="${B - 18}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/><rect x="${x + B / 2 + 4}" y="${y + 9}" width="${B / 2 - 13}" height="${B / 2 - 6}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/><rect x="${x + B / 2 + 4}" y="${y + B / 2 + 6}" width="${B / 2 - 13}" height="${B / 2 - 15}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/>`;
+    } else if (type === "ind") {
+      g += `<rect x="${x + 8}" y="${y + 10}" width="${B * .48}" height="${B * .36}" rx="2" fill="var(--gm-plant)"/><rect x="${x + 8}" y="${y + B * .56}" width="${B * .3}" height="${B * .34}" rx="2" fill="var(--gm-plant)"/>`;
+      for (let i = 0; i < 3; i++) g += `<circle cx="${x + B * .78}" cy="${y + 16 + i * 24}" r="8" fill="none" stroke="var(--gm-tank)" stroke-width="3"/>`;
+      g += `<rect x="${x + B * .5}" y="${y + B * .6}" width="5" height="${B * .3}" fill="var(--gm-tank)"/>`;
+    } else if (type === "ware") {
+      for (let i = 0; i < 3; i++) g += `<rect x="${x + 9}" y="${y + 9 + i * 22}" width="${B - 18}" height="16" rx="2" fill="var(--gm-shed)"/><line x1="${x + 14}" y1="${y + 17 + i * 22}" x2="${x + B - 14}" y2="${y + 17 + i * 22}" stroke="var(--gm-shed-l)" stroke-dasharray="3 4"/>`;
+    } else if (type === "water") {
+      for (let i = 0; i < 4; i++) g += `<path d="M${x + 8} ${y + 16 + i * 18} q8 -5 16 0 t16 0 t16 0 t16 0" stroke="var(--gm-wave)" fill="none" stroke-width="1.5"/>`;
+    }
+    return g;
+  }
+  function gmMarkSvg(kind, x, y, label) {
+    const B = GM.B; let g = "";
+    const fill = { fire: "#b8322f", hospital: "#e9edf2", police: "#2f6fe0", school: "#6d8f2e", campus: "#5d6b8a", power: "#5b4a9e", depot: "#1f7f73", brain: "#16283f", parking: "#3a4556", port: "#2a5d82" }[kind];
+    if (kind === "park") return gmBlockSvg("park", x, y, "", gmRand(x * 7 + y));
+    if (kind === "ind") return gmBlockSvg("ind", x, y, "", gmRand(x * 3 + y));
+    g += `<rect x="${x}" y="${y}" width="${B}" height="${B}" rx="6" fill="var(--gm-res)" class="gm-blk"/>`;
+    if (kind === "hospital") g += `<path d="M${x + 30} ${y + 12}h22v18h18v22h-18v18h-22v-18h-18v-22h18z" fill="${fill}"/><path d="M${x + 37} ${y + 30}h8v6h6v8h-6v6h-8v-6h-6v-8h6z" fill="#e5484d"/>`;
+    else if (kind === "port") { g += `<rect x="${x + 6}" y="${y + 8}" width="${B - 12}" height="${B - 30}" rx="2" fill="${fill}"/>`;
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) g += `<rect x="${x + 11 + j * 16}" y="${y + 13 + i * 12}" width="13" height="8" fill="${["#c0583b", "#3d7cc9", "#d9a53a", "#4c9a6a"][(i + j) % 4]}"/>`;
+      g += `<path d="M${x + 12} ${y + B - 8} v-16 h40 M${x + 22} ${y + B - 24} l-8 -6" stroke="#d9a53a" stroke-width="3" fill="none"/>`; }
+    else if (kind === "brain") g += `<rect x="${x + 10}" y="${y + 10}" width="${B - 20}" height="${B - 26}" rx="6" fill="${fill}" stroke="var(--focus)" stroke-width="2"/>`;
+    else g += `<rect x="${x + 10}" y="${y + 10}" width="${B - 20}" height="${B - 28}" rx="4" fill="${fill}"/>`;
+    if (kind === "school" || kind === "campus") g += `<path d="M${x + 14} ${y + 14}h22v26h-22z" fill="var(--gm-res)" opacity=".35"/><rect x="${x + 42}" y="${y + 18}" width="26" height="30" fill="#7fb24a" opacity=".55"/>`;
+    if (kind === "power") for (let i = 0; i < 3; i++) g += `<rect x="${x + 18 + i * 17}" y="${y + 22}" width="12" height="18" fill="#9d8be0"/>`;
+    if (kind === "parking") for (let i = 0; i < 6; i++) g += `<line x1="${x + 18 + i * 9}" y1="${y + 14}" x2="${x + 18 + i * 9}" y2="${y + 26}" stroke="#8a96a8"/>`;
+    const t = { fire: "FIRE", police: "POLICE", depot: "", brain: "CITY BRAIN", parking: "P", power: "", school: "", campus: "", hospital: "", port: "" }[kind];
+    if (t) g += `<text x="${x + B / 2}" y="${y + (kind === "parking" ? 50 : 44)}" text-anchor="middle" class="gm-mark-t" ${kind === "parking" ? 'style="font-size:20px"' : ""}>${t}</text>`;
+    if (GM_ICON[kind]) g += `<circle cx="${x + B - 8}" cy="${y + 8}" r="10" fill="var(--gm-badge)" stroke="var(--gm-badge-l)"/><text x="${x + B - 8}" y="${y + 12}" text-anchor="middle" class="gm-ico">${GM_ICON[kind]}</text>`;
+    if (label) g += `<rect x="${x + 6}" y="${y + B - 17}" width="${B - 12}" height="14" rx="3" fill="var(--gm-label)"/><text x="${x + B / 2}" y="${y + B - 7}" text-anchor="middle" class="gm-lbl">${esc(label)}</text>`;
+    return g;
+  }
+  function gmStreetPath(i, horiz) {
+    const a = GM.O + i * GM.P, e = GM.O + GM.P * 10;
+    return horiz ? `M${GM.O} ${a} H${e}` : `M${a} ${GM.O} V${e}`;
+  }
+  function gmStatic() {
+    const { O, P, S, W } = GM, rnd = gmRand(14);
+    let g = `<rect x="0" y="0" width="${W}" height="${W}" fill="var(--gm-ground)"/>`;
+    g += `<rect x="${O - S / 2}" y="${O - S / 2}" width="${P * 10 + S}" height="${P * 10 + S}" rx="8" fill="var(--gm-road)"/>`;
+    // the harbour: a sea band under the east column of zone-2
+    g += `<rect x="${O + 9 * P}" y="${O + 3 * P}" width="${P + S / 2}" height="${P * 7 + S / 2}" fill="var(--gm-water)"/>`;
+    for (let i = 0; i <= 10; i++) for (const h of [true, false]) {
+      const main = (h ? GM_HSTREET : GM_VSTREET)[i];
+      g += `<path d="${gmStreetPath(i, h)}" stroke="var(--gm-lane)" stroke-width="${main ? 1.4 : .8}" stroke-dasharray="${main ? "10 8" : "4 9"}"/>`;
+    }
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) {
+      const id = GM_ROWS[r] + (c + 1), [x, y] = gmBlock(c, r);
+      if (GM_WATER.includes(id)) { g += gmBlockSvg("water", x, y, "", rnd); continue; }
+      const mk = GM_MARKS[id];
+      if (mk) { g += gmMarkSvg(mk[0], x, y, mk[1]); continue; }
+      const z = gmZoneOf(c, r), base = (GM_ZONES[z] || {}).base || "res";
+      const t = base === "res" && rnd() < .12 ? "park" : base === "com" && rnd() < .1 ? "res" : base;
+      g += gmBlockSvg(t, x, y, "", rnd);
+    }
+    // crossings: zebra marks on the main streets
+    for (const i of Object.keys(GM_HSTREET)) for (const j of Object.keys(GM_VSTREET)) {
+      const [x, y] = gmCross(Number(j), Number(i));
+      g += `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" fill="none" stroke="var(--gm-zebra)" stroke-dasharray="2 2"/>`;
+    }
+    // district names and street names
+    for (const [z, v] of Object.entries(GM_ZONES)) {
+      const [cx, cy] = gmZoneCenter(z), [, , w] = gmZoneBox(z);
+      g += `<text x="${cx}" y="${cy + 6}" text-anchor="middle" class="gm-district" style="font-size:${Math.min(26, w / v.label.length * 1.6)}px">${v.label}</text>`;
+    }
+    for (const [i, n] of Object.entries(GM_HSTREET)) for (const c of [1.5, 8.5]) g += `<text x="${O + c * P}" y="${O + i * P + 4}" text-anchor="middle" class="gm-street">${n}</text>`;
+    for (const [i, n] of Object.entries(GM_VSTREET)) for (const r of [1.5, 8.5]) g += `<text x="${O + i * P + 4}" y="${O + r * P}" text-anchor="middle" class="gm-street" transform="rotate(90 ${O + i * P + 4} ${O + r * P})">${n}</text>`;
+    // column and row labels
+    for (let i = 0; i < 10; i++) {
+      g += `<text x="${O + i * P + P / 2}" y="${O - 16}" text-anchor="middle" class="gm-axis">${i + 1}</text><text x="${O + i * P + P / 2}" y="${O + 10 * P + 26}" text-anchor="middle" class="gm-axis">${i + 1}</text>`;
+      g += `<text x="${O - 22}" y="${O + i * P + P / 2 + 4}" text-anchor="middle" class="gm-axis">${GM_ROWS[i]}</text><text x="${O + 10 * P + 22}" y="${O + i * P + P / 2 + 4}" text-anchor="middle" class="gm-axis">${GM_ROWS[i]}</text>`;
+    }
+    // background traffic: cars driving along the streets (none when the user asks for reduced motion)
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (let k = 0; k < 26; k++) {
+        const h = k % 2 === 0, i = 1 + Math.floor(rnd() * 9), back = rnd() > .5, lane = back ? -4 : 4;
+        const a = GM.O + i * GM.P + lane, s = GM.O, e = GM.O + GM.P * 10;
+        const d = h ? `M${back ? e : s} ${a} H${back ? s : e}` : `M${a} ${back ? e : s} V${back ? s : e}`;
+        const col = ["#d9dee7", "#e0b341", "#6aa6e8", "#cf5f5f", "#9aa5b4"][k % 5];
+        g += `<rect x="-4" y="-2.5" width="8" height="5" rx="1.5" fill="${col}" class="gm-car"><animateMotion dur="${18 + rnd() * 22}s" begin="-${rnd() * 30}s" repeatCount="indefinite" rotate="auto" path="${d}"/></rect>`;
+      }
+    }
+    return g;
+  }
+
+  // the live layer: zone borders, road states, incidents, devices, the Brain's commands
+  const GM_ROAD = { green_wave: "var(--ok)", all_red: "var(--critical)", red_restriction: "var(--alert)" };
+  function gmLive(m) {
+    if (!m || !m.zones) return "";
+    const q = m.quarantined || {}, blocked = m.blocked || {}, now = Date.now();
+    const pos = {};
+    let roads = "", zones = "", sits = "", devs = "", cmds = "";
+    for (const z of ZONE_IDS) {
+      const zz = m.zones[z] || { devices: [], situations: [] };
+      const open = (zz.situations || []).filter(s => s.status !== "resolved" && s.kind !== "wave" && s.kind !== "calls");
+      const worst = Math.max(0, ...(zz.devices || []).map(zbLevel), ...open.map(s => sevRank[s.severity] ?? 0));
+      const [x, y, w, h] = gmZoneBox(z);
+      zones += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${worst >= 2 ? `color-mix(in srgb, ${LVL_COL[worst]} 9%, transparent)` : "none"}" stroke="${worst ? LVL_COL[worst] : "var(--gm-zone)"}" stroke-width="${worst >= 2 ? 3 : 1.6}" stroke-dasharray="${worst >= 2 ? "none" : "7 6"}" class="${worst >= 3 ? "gm-hot" : ""}"/>`;
+      const tag = `${z} · ${zz.name || ""}`, tw = 14 + tag.length * 6.6;
+      zones += `<g><title>${esc(z)} ${esc(zz.name || "")}: ${open.length} open situation(s)${zz.dispatches ? `, ${zz.dispatches} unit(s) out` : ""}</title><rect x="${x + 6}" y="${y - 10}" width="${tw}" height="20" rx="10" fill="${worst ? LVL_COL[worst] : "var(--gm-tag)"}"/>
+        <text x="${x + 13}" y="${y + 4}" class="gm-tag-t ${worst ? "on" : ""}">${esc(tag)}</text></g>`;
+      for (const d of zz.devices || []) {
+        const key = String(d.id).split("-")[1], p = gmDevPos(z, key); if (!p) continue;
+        pos[d.id] = p;
+        const t = ZB_TYPES[d.family] || {}, lv = zbLevel(d), act = t.act ? (d.actuator_state || {})[t.act] : null;
+        const contained = (d.status && d.status !== "ok") || blocked[d.id], quar = q[d.id] || d.status === "quarantined";
+        const abn = act && !["normal", "half", "grid_a"].includes(act);
+        const tip = `${d.id} ${t.name || d.family}: ${d.value ?? "–"} ${t.unit || ""}${act ? " · " + act : ""}${contained ? " · " + (d.status && d.status !== "ok" ? d.status : "not used: " + blocked[d.id]) : ""}${quar ? " · quarantined by the Guardian" : ""}`;
+        if (d.family === "traffic_camera") {
+          const rc = GM_ROAD[act];
+          if (rc) { // the four street pieces around the crossing take the state of the signal
+            const P2 = GM.P / 2;
+            roads += `<path d="M${p.x - P2} ${p.y} H${p.x + P2} M${p.x} ${p.y - P2} V${p.y + P2}" stroke="${rc}" stroke-width="10" stroke-linecap="round" opacity=".55" class="${act === "green_wave" ? "gm-flow" : ""}"><title>${esc(d.id)}: ${esc(act.replace(/_/g, " "))}</title></path>`;
+          }
+          const lamp = act === "green_wave" ? ["#3a3f48", "#3a3f48", "#34c759"] : act === "all_red" ? ["#ff453a", "#3a3f48", "#3a3f48"] : act === "red_restriction" ? ["#ff453a", "#ffb020", "#3a3f48"] : ["#3a3f48", "#3a3f48", "#34c759"];
+          devs += `<g class="gm-dev"><title>${esc(tip)}</title><rect x="${p.x - 7}" y="${p.y - 17}" width="14" height="34" rx="4" fill="#111821" stroke="${quar ? "var(--critical)" : contained ? "var(--muted)" : lv ? LVL_COL[lv] : "#5b6779"}" stroke-width="${quar || lv ? 2.2 : 1}"/>
+            ${lamp.map((c, i) => `<circle cx="${p.x}" cy="${p.y - 10 + i * 10}" r="3.6" fill="${contained ? "#3a3f48" : c}"/>`).join("")}
+            <rect x="${p.x + 9}" y="${p.y - 22}" width="${10 + key.length * 6}" height="13" rx="3" fill="var(--gm-label)"/><text x="${p.x + 14}" y="${p.y - 12}" class="gm-dk">${esc(d.id)}</text>
+            ${quar ? `<text x="${p.x - 18}" y="${p.y - 12}" class="gm-q">Q</text>` : ""}${contained ? `<line x1="${p.x - 9}" y1="${p.y - 19}" x2="${p.x + 9}" y2="${p.y + 19}" stroke="var(--muted)" stroke-width="2"/>` : ""}</g>`;
+          continue;
+        }
+        const glyph = { water_level: "W", power_load: "⚡", air_quality: "A", emergency_call: "☎", seismic: "S", waste_bin: "B" }[d.family] || "?";
+        const fill = contained ? "var(--sunken)" : lv > 0 ? LVL_COL[lv] : "var(--ok)";
+        devs += `<g class="gm-dev"><title>${esc(tip)}</title>
+          ${lv >= 2 && !contained ? `<circle cx="${p.x}" cy="${p.y}" r="13" fill="none" stroke="${LVL_COL[lv]}" class="gm-ring"/>` : ""}
+          <circle cx="${p.x}" cy="${p.y}" r="9.5" fill="${fill}" stroke="${quar ? "var(--critical)" : "var(--gm-dev-l)"}" stroke-width="${quar ? 3 : 1.5}"/>
+          <text x="${p.x}" y="${p.y + 3.6}" text-anchor="middle" class="gm-glyph">${glyph}</text>
+          <text x="${p.mark ? p.x + 13 : p.x}" y="${p.mark ? p.y + 4 : p.y + 22}" text-anchor="${p.mark ? "start" : "middle"}" class="gm-dv">${d.value == null ? "" : fmt(Number(d.value), Number(d.value) < 10 ? 1 : 0)}</text>
+          ${abn ? `<circle cx="${p.x + 8}" cy="${p.y - 8}" r="4" fill="var(--focus)" stroke="#fff" stroke-width="1"><title>${esc(act)}</title></circle>` : ""}
+          ${quar ? `<text x="${p.x - 19}" y="${p.y - 6}" class="gm-q">Q</text>` : ""}
+          ${contained ? `<line x1="${p.x - 9}" y1="${p.y - 9}" x2="${p.x + 9}" y2="${p.y + 9}" stroke="var(--muted)" stroke-width="2"/>` : ""}</g>`;
+      }
+      // incidents: a pulsing ring at the device that raised it (or the zone centre) and a pill
+      open.slice(0, 3).forEach((s, i) => {
+        const near = { air: "aq1", fire: "aq1", fire_queued: "aq1", flood: "wl1", valve_fault: "wl1", overload: "pl1", accident: "ec1", calls: "ec1",
+          jam: "tc1", wave: "tc1", earthquake: "ss1", tremor: "ss1", bins: "bn1", bin_full: "bn1" }[s.kind];
+        const src = pos[s.source] || pos[`z${z.slice(-1)}-${near}`] || (() => { const [cx, cy] = gmZoneCenter(z); return { x: cx, y: cy }; })();
+        const col = (CB_AXES[s.axis] || {}).hue || "var(--muted)";
+        const label = `${SIT_LABEL[s.kind] || s.kind}${s.status === "contained" ? " · handled" : ""}`, w2 = 16 + label.length * 6.6;
+        const [zx, zy, zw, zh] = gmZoneBox(z), px = zx + zw - w2 - 8, py = zy + zh - 26 - i * 23;
+        sits += `<g class="mp-sit" data-sit="${esc(s.id)}"><title>${esc(s.title)}: ${esc(s.reason)}</title>
+          ${s.status === "contained" ? "" : `<circle cx="${src.x}" cy="${src.y}" r="22" fill="none" stroke="${col}" stroke-width="3" class="gm-inc"/>`}
+          <rect x="${px}" y="${py}" width="${w2}" height="19" rx="9.5" fill="${col}" opacity="${s.status === "contained" ? 0.6 : 0.96}"/><text x="${px + 9}" y="${py + 13.5}" class="gm-sit-t">${esc(label)}</text></g>`;
+      });
+    }
+    // the Brain's commands of the last 30 s: an arc from City Brain HQ to the device (or the zone for a dispatch)
+    const hub = (() => { const { c, r } = gmCell("E5"), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B / 2 - 6]; })();
+    const seen = new Set();
+    for (const a of (m.actions || []).map(x => x.action).filter(a => a && a.ts && now - Date.parse(a.ts) < 30000).slice(-16)) {
+      const t = a.target || {}, z = t.zone_id || (a.location || {}).zone || ("zone-" + String(t.device_id || "z?")[1]);
+      const tgt = pos[t.device_id] || (GM_ZONES[z] ? (() => { const [cx, cy] = gmZoneCenter(z); return { x: cx, y: cy }; })() : null);
+      const k = t.device_id || z; if (!tgt || seen.has(k)) continue; seen.add(k);
+      const op = Math.max(0.3, 1 - (now - Date.parse(a.ts)) / 30000), col = (CB_AXES[a.agent] || {}).hue || "var(--text-2)";
+      const [x1, y1] = hub, mx = (x1 + tgt.x) / 2, my = (y1 + tgt.y) / 2 - Math.max(40, Math.hypot(tgt.x - x1, tgt.y - y1) * .25);
+      cmds += `<g opacity="${op.toFixed(2)}"><title>${esc(a.agent)}: ${esc(actLabel(a))} because ${esc(a.reason)}</title>
+        <path d="M${x1} ${y1} Q${mx} ${my} ${tgt.x} ${tgt.y}" fill="none" stroke="${col}" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#gm-arrow)" class="gm-cmd"/></g>`;
+    }
+    return `<g class="gm-roads">${roads}</g><g>${zones}</g><g>${cmds}</g><g>${devs}</g><g>${sits}</g>`;
+  }
+  // units on their way: drive from the nearest station along the streets to the zone; redrawn only when the set changes
+  function gmUnits(m) {
+    if (!m || !m.zones) return { key: "", svg: "" };
+    const out = [];
+    for (const z of ZONE_IDS) {
+      const zz = m.zones[z] || {}, n = zz.dispatches || 0; if (!n) continue;
+      const pri = ["fire", "fire_queued", "earthquake", "flood", "accident", "bins", "bin_full", "calls"];
+      const sit = (zz.situations || []).filter(s => s.status !== "resolved" && GM_UNIT[s.kind]).sort((a, b) => pri.indexOf(a.kind) - pri.indexOf(b.kind))[0];
+      const [kind, col, name] = GM_UNIT[sit ? sit.kind : "accident"];
+      const [tx, ty] = gmZoneCenter(z);
+      const st = Object.entries(GM_MARKS).filter(([, v]) => v[0] === kind).map(([id]) => { const { c, r } = gmCell(id), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B + GM.S / 2]; })
+        .sort((a, b) => Math.hypot(a[0] - tx, a[1] - ty) - Math.hypot(b[0] - tx, b[1] - ty));
+      for (let i = 0; i < Math.min(n, 3); i++) {
+        const [sx, sy] = st[i % Math.max(1, st.length)] || [tx, ty];
+        const ex = GM.O + Math.round((tx - GM.O) / GM.P) * GM.P, ey = GM.O + Math.round((ty - GM.O) / GM.P) * GM.P;
+        out.push({ z, i, d: `M${sx} ${sy} H${ex} V${ey}`, col, name });
+      }
+    }
+    const key = out.map(u => u.z + u.i + u.col).join("|");
+    const svg = out.map((u, i) => `<g><title>${esc(u.name)} on its way to ${esc(u.z)}</title><path d="${u.d}" fill="none" stroke="${u.col}" stroke-width="2" stroke-dasharray="3 5" opacity=".7"/>
+      <g><rect x="-9" y="-5" width="18" height="10" rx="2.5" fill="${u.col}" stroke="#111" stroke-width="1"/><rect x="-2" y="-5" width="4" height="10" fill="#4aa3ff" class="gm-siren"/>
+      <animateMotion dur="7s" begin="${-i * 1.3}s" repeatCount="indefinite" rotate="auto" path="${u.d}"/></g></g>`).join("");
+    return { key, svg };
+  }
+  function gmMount(host) {
+    const W = GM.W;
+    host.innerHTML = `<div class="gm-wrap"><svg class="grid-map" id="gm-svg" viewBox="0 0 ${W} ${W}" role="img" aria-label="Grid city map of the mock zones">
+        <defs><marker id="gm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text)"/></marker></defs>
+        <g id="gm-static">${gmStatic()}</g><g id="gm-live"></g><g id="gm-units"></g></svg>
+      <div class="gm-zoom"><button type="button" data-gmz="in" aria-label="Zoom in">+</button><button type="button" data-gmz="out" aria-label="Zoom out">−</button><button type="button" data-gmz="reset" aria-label="Show the whole city">⤢</button></div></div>`;
+    const svg = host.querySelector("svg");
+    S.gm = S.gm || { x: 0, y: 0, w: W };
+    const apply = () => svg.setAttribute("viewBox", `${S.gm.x} ${S.gm.y} ${S.gm.w} ${S.gm.w}`);
+    const zoom = (f, cx = S.gm.x + S.gm.w / 2, cy = S.gm.y + S.gm.w / 2) => {
+      const w = Math.min(W, Math.max(W / 5, S.gm.w * f));
+      S.gm.x = Math.min(W - w, Math.max(0, cx - (cx - S.gm.x) * w / S.gm.w)); S.gm.y = Math.min(W - w, Math.max(0, cy - (cy - S.gm.y) * w / S.gm.w)); S.gm.w = w; apply();
+    };
+    host.querySelector(".gm-zoom").addEventListener("click", e => {
+      const b = e.target.closest("[data-gmz]"); if (!b) return;
+      if (b.dataset.gmz === "reset") { S.gm = { x: 0, y: 0, w: W }; apply(); } else zoom(b.dataset.gmz === "in" ? 0.7 : 1 / 0.7);
+    });
+    let drag = null;
+    svg.addEventListener("pointerdown", e => { if (S.gm.w >= W) return; drag = { x: e.clientX, y: e.clientY, gx: S.gm.x, gy: S.gm.y }; svg.setPointerCapture(e.pointerId); });
+    svg.addEventListener("pointermove", e => {
+      if (!drag) return; const k = S.gm.w / svg.getBoundingClientRect().width;
+      S.gm.x = Math.min(W - S.gm.w, Math.max(0, drag.gx - (e.clientX - drag.x) * k)); S.gm.y = Math.min(W - S.gm.w, Math.max(0, drag.gy - (e.clientY - drag.y) * k)); apply();
+    });
+    svg.addEventListener("pointerup", () => { drag = null; });
+    apply();
+  }
+  function gmUpdate(m) {
+    const live = $("gm-live"), units = $("gm-units"); if (!live) return;
+    const html = gmLive(m);
+    if (live._html !== html) { live.innerHTML = html; live._html = html; }
+    const u = gmUnits(m);
+    if (units._key !== u.key) { units.innerHTML = u.svg; units._key = u.key; }
+  }
+
   // one axis' scenarios, one after the other (the Brain plays one scenario at a time)
   async function runAxis(axis) {
     const live = S.cb.view?.status?.source === "live";
@@ -1291,10 +1579,12 @@
     $("title").textContent = "City";
     $("content").innerHTML = `
       <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>City map</h2><span class="faint">zones, devices, incidents and the Brain's commands of the last 30 s · hover anything for details</span><span class="spacer"></span><span class="zb-sum" id="mp-sum"></span></div>
-        <div id="mp-map"></div>
+        <div class="chips mp-tabs" id="mp-tabs"><button class="chip" type="button" data-mpv="grid" aria-pressed="true">Grid city</button><button class="chip" type="button" data-mpv="schematic" aria-pressed="false">Schematic</button></div>
+        <div id="gm-host"></div><div id="mp-map" hidden></div>
         <div class="cb-legend"><span><i style="background:var(--ok)"></i>normal</span><span><i style="background:var(--watch)"></i>watch</span><span><i style="background:var(--alert)"></i>alert</span><span><i style="background:var(--critical)"></i>critical</span>
           <span><i style="background:var(--sunken);outline:1px solid var(--muted)"></i>contained / not used (crossed)</span><span><i style="background:transparent;outline:2px solid var(--critical)"></i>quarantined (Q)</span>
-          <span><i style="background:var(--focus);border-radius:50%"></i>actuator not in its normal state</span><span><i style="background:var(--emergency)"></i>arrow: command sent · pill: open incident</span></div></section>
+          <span><i style="background:var(--focus);border-radius:50%"></i>actuator not in its normal state</span><span><i style="background:var(--emergency)"></i>arrow: command sent · pill and ring: open incident</span>
+          <span><i style="background:var(--ok);opacity:.6"></i>street: green wave</span><span><i style="background:var(--critical);opacity:.6"></i>street: closed (all red)</span><span><i style="background:var(--alert);opacity:.6"></i>street: restricted</span><span class="faint">W water · ⚡ load · A air · ☎ calls · S seismic · B bin · signal heads are the traffic cameras · moving vehicles with a siren are units sent by the Brain</span></div></section>
       <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>Triplet C city: what the Brain receives</h2><span class="spacer"></span>
         <span class="zb-sum" id="zb-sum"></span></div><div id="zb-board"></div>
         <div class="cb-legend"><span><i style="background:var(--ok)"></i>normal</span><span><i style="background:var(--watch)"></i>watch</span>
@@ -1305,9 +1595,21 @@
       <section class="panel"><div class="panel-head"><h2>Live timeline</h2><span class="faint">each card: what happened, why, the commands sent and the Twin's answer</span><span class="spacer"></span><div class="chips" id="cb-tl-filter"><button class="chip" type="button" data-tlf="important" aria-pressed="true">Actions &amp; alerts</button><button class="chip" type="button" data-tlf="all" aria-pressed="false">Everything</button></div></div><ul class="cb-tl" id="cb-tl"></ul></section>
       <section class="panel"><div class="panel-head"><h2>Agents talking to each other (A2A)</h2><span class="spacer"></span><span class="faint" id="cb-a2a-sum">one axis asks another; the owner of the actuators decides how</span></div>
         <div class="cb-a2a"><ul class="cb-a2a-list" id="cb-a2a"><li class="feed-empty">No A2A message yet.</li></ul><div class="cb-a2a-cards" id="cb-a2a-cards"></div></div></section>`;
+    gmMount($("gm-host"));
+    $("mp-tabs").addEventListener("click", e => {
+      const b = e.target.closest("[data-mpv]"); if (!b) return;
+      S.mpView = b.dataset.mpv; setMpView();
+    });
+    setMpView();
     updateCity();
   }
+  function setMpView() {
+    const v = S.mpView || "grid";
+    $("gm-host").hidden = v !== "grid"; $("mp-map").hidden = v !== "schematic";
+    document.querySelectorAll("#mp-tabs [data-mpv]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mpv === v)));
+  }
   function updateCity() {
+    gmUpdate(S.cb.map);
     const mp = $("mp-map"), mh = cityMap(S.cb.map);
     if (mp && mp._html !== mh) { mp.innerHTML = mh; mp._html = mh; }
     if ($("mp-sum")) $("mp-sum").innerHTML = zbSummary(S.cb.map);
