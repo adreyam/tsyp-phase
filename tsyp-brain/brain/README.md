@@ -44,7 +44,7 @@ brain/
 ```bash
 pip install -r brain/requirements.txt
 python brain/run_brain.py                 # source from config (mock by default): http://127.0.0.1:8500/v1/status
-python scenarios/run.py --all             # the 17 Test Book scenarios, one .jsonl log + one .txt report each in logs/
+python scenarios/run.py --all             # the 21 Test Book scenarios, one .jsonl log + one .txt report each in logs/
 python -m pytest brain/tests brain/control_center/tests -q
 ```
 
@@ -111,4 +111,7 @@ out on `brain.decisions`. No REST actuator URL is used.
 - `policy.protected_zones` (the hospital zone, `zone-5`) is set by hand.
 - `emergency_call` readings drive the accident rule only together with a collapsed camera; calls alone never dispatch.
 - Some Test Book scenarios are mock only (fault injection the Twin cannot do on request); TESTBOOK.md marks them.
+- EM03 (earthquake), TR01 (rush-hour jam), PO02 and PO03 (bins, garbage truck) are phase-1 scenarios that run only on
+  the mock Twin's phase-1 extension (`"city": "phase1"`: seismic stations `zN-ss1`, bins `zN-bn1/bn2`, `empty_bin`,
+  `dispatch(earthquake | waste_collection)`). It is on only during those runs; the live path never sees it.
 - Garbage bins are not in the Twin yet; the pollution engine's waste features stay in its own tab until they are.

@@ -20,6 +20,11 @@ It copies what the Brain can see of the real Twin (github.com/anon3452/Triplet-C
   the wire), device_key (forged readings), link (drop | delay | replay | corrupt_bytes | corrupt_sig), and actuator
   (the command answers ok, but the physical valve or switch does not move).
 - **MCP tools:** the same names, arguments, answers and error codes (request(tool, arguments)).
+- **Phase-1 extension (mock only, off by default):** `set_extended(True)` adds what the phase-1 Test Book had and the
+  Triplet C Twin does not: a seismic station `zN-ss1` (MMI) and two waste bins `zN-bn1/bn2` (fill %) per zone, the
+  events earthquake, bin_fill and rush_hour, the tool `empty_bin`, and the dispatch types earthquake and
+  waste_collection (a garbage truck that empties the zone's bins 120 s later). Only scenarios marked
+  "city": "phase1" turn it on, and the runner turns it off again when they end.
 
 Not modelled: Ed25519 keys, the ground-truth ledger and the Twin's own Red Team REST API. Signatures are
 "sig-ok", "sig-forged" or "sig-bad", so the Guardian stand-in can tell them apart.
@@ -33,8 +38,8 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from citybrain.contracts import (DEVICE_SUFFIXES, GRID_STATES, INCIDENT_TYPES, SIGNAL_PLANS, ZONE_LATLON, ZONE_NAMES,
-                                 ZONES, iso_s)
+from citybrain.contracts import (DEVICE_SUFFIXES, EXT_DEVICE_SUFFIXES, GRID_STATES, INCIDENT_TYPES, SIGNAL_PLANS,
+                                 ZONE_LATLON, ZONE_NAMES, ZONES, iso_s)
 from citybrain.mcp_client import TwinError
 
 TEMPLATES = {
@@ -43,11 +48,27 @@ TEMPLATES = {
     "pl": ("power_load", "MW", 5.0, 120.0, 58.0),
     "aq": ("air_quality", "AQI", 10.0, 350.0, 35.0),
     "ec": ("emergency_call", "call/min", 0.0, 30.0, 2.0),
+    "ss": ("seismic", "MMI", 0.0, 12.0, 1.0),          # phase-1 extension (mock only)
+    "bn": ("waste_bin", "%", 0.0, 100.0, 30.0),        # phase-1 extension (mock only)
 }
 AQI_BG = {"zone-1": 18.0, "zone-2": 15.0, "zone-3": 20.0, "zone-4": 8.0, "zone-5": 14.0, "zone-6": 12.0}
 GRID_FACTOR = {"grid_a": 1.0, "grid_b": 0.85, "island": 0.60, "shed": 0.40, "standby": 0.20}
 PLAN_FACTOR = {"normal": 1.0, "green_wave": 1.15, "red_restriction": 0.55, "all_red": 0.05}
 EVENT_TYPES = ("rain_storm", "traffic_accident", "fire", "grid_overload", "air_hazard")
+EXT_EVENT_TYPES = ("earthquake", "bin_fill", "rush_hour")    # phase-1 extension (mock only)
+TRUCK_DELAY_S = 120.0                                       # a garbage truck reaches the zone's bins after this
+
+
+def zone_km(a: str, b: str) -> float:
+    (la1, lo1), (la2, lo2) = ZONE_LATLON[a], ZONE_LATLON[b]
+    x = math.radians(lo2 - lo1) * math.cos(math.radians((la1 + la2) / 2.0))
+    y = math.radians(la2 - la1)
+    return 6371.0 * math.hypot(x, y)
+
+
+def quake_mmi(magnitude: float, km: float) -> float:
+    """Shaking (Modified Mercalli intensity) at a distance from the epicentre: strong at the epicentre, weaker away."""
+    return max(1.0, 1.5 * magnitude - 3.0 - 1.5 * math.log10(1.0 + km))
 CAPABILITIES = ("link", "rogue", "device_key", "device_physical", "actuator", "sensor_fault")
 LINK_MODES = ("drop", "corrupt_sig", "corrupt_bytes", "replay", "delay")
 VALVE_K = {"open": 1.0, "half": 0.5, "closed": 0.0}
@@ -92,6 +113,8 @@ class Device:
             self.value = round(rng.uniform(3.0, 3.8), 4)
         elif kind == "pl":
             self.actuator = {"grid_state": "grid_a"}
+        elif kind == "bn":
+            self.value = 30.0 + 2.0 * int(device_id[-1])       # 32 % and 34 %: runs start from the same bins
         lat, lon = ZONE_LATLON[zone_id]
         self.lat, self.lon = round(lat + idx * 0.0012 - 0.004, 6), round(lon + idx * 0.0015 - 0.0045, 6)
 
@@ -121,6 +144,28 @@ class MockTwin:
         self.last_readings: Dict[str, dict] = {}       # device -> last reading published (for replay)
         self.delayed: deque = deque()
         self._n = 0
+        self.extended = False                          # phase-1 extension (seismic, bins, truck, rush hour)
+        self.trucks: Dict[str, dict] = {}              # zone -> {countdown, dispatch_id}
+
+    def set_extended(self, on: bool) -> None:
+        """Add (or remove) the phase-1 devices: zN-ss1 seismic station, zN-bn1/bn2 waste bins. Mock only."""
+        on = bool(on)
+        if on == self.extended:
+            return
+        self.extended = on
+        if on:
+            for z in ZONES:
+                n = z.split("-")[1]
+                for i, suf in enumerate(EXT_DEVICE_SUFFIXES):
+                    d = Device(f"z{n}-{suf}", z, suf[:2], self.physics, len(DEVICE_SUFFIXES) + i)
+                    self.devices[d.device_id] = d
+        else:
+            for dev in [d for d in self.devices if d.split("-")[1][:3] in EXT_DEVICE_SUFFIXES]:
+                self.devices.pop(dev, None)
+                self.last_readings.pop(dev, None)
+            for e in [e for e in self.events.values() if e["type"] in EXT_EVENT_TYPES]:
+                self.events.pop(e["id"], None)
+            self.trucks.clear()
 
     # ------------------------------------------------------------------ clock and physics
     def hour(self) -> float:
@@ -156,6 +201,9 @@ class MockTwin:
         base = traffic_target(h)
         for d in self._of("traffic_camera"):
             target = base * d.variety * PLAN_FACTOR.get(d.actuator["signal_plan"], 1.0)
+            rush = self._ev("rush_hour", zone=d.zone_id)
+            if rush:
+                target = max(target, 180.0 * rush["intensity"] * d.variety * PLAN_FACTOR.get(d.actuator["signal_plan"], 1.0))
             acc = self._ev("traffic_accident", device=d.device_id)
             if acc:
                 target *= 1.0 - 0.7 * min(1.0, acc["elapsed"] / 60.0)
@@ -202,6 +250,9 @@ class MockTwin:
             target = AQI_BG[d.zone_id] + 0.45 * (sum(cams) / len(cams)) + extra
             a = 1.0 - math.exp(-dt / 300.0)
             d.value = self._clip(d, d.value + a * (target - d.value) + 0.15 * math.sqrt(dt) * self.physics.gauss(0, 1))
+        # phase-1 extension: seismic stations, waste bins, garbage trucks
+        if self.extended:
+            self._phase1(dt)
         # emergency calls
         for d in self._of("emergency_call"):
             z = d.zone_id
@@ -213,6 +264,9 @@ class MockTwin:
             for e in self.events.values():
                 if e["zone_id"] == z:
                     lam += {"traffic_accident": 6.0, "fire": 8.0}.get(e["type"], 0.0) + (4.0 if e.get("blackout") else 0.0)
+            for s_ in self._of("seismic", z):
+                if s_.value >= 5.0:
+                    lam += 3.0 * (s_.value - 4.0)
             lam = max(0.2, lam)
             n = self._poisson(lam * dt / 60.0)
             dq = self.calls[z]
@@ -220,6 +274,36 @@ class MockTwin:
             while dq and dq[0][0] <= t - 60.0:
                 dq.popleft()
             d.value = float(min(30, sum(c for _, c in dq)))
+
+    def _phase1(self, dt: float) -> None:
+        quakes = [e for e in self.events.values() if e["type"] == "earthquake"]
+        for d in self._of("seismic"):
+            target = 1.0
+            for q in quakes:
+                fade = 1.0 if q["elapsed"] < 0.7 * q["duration_s"] else 0.4
+                target = max(target, fade * quake_mmi(q["intensity"], zone_km(q["zone_id"], d.zone_id)))
+            a = 1.0 - math.exp(-dt / 4.0)
+            d.value = self._clip(d, d.value + a * (target - d.value) + 0.05 * math.sqrt(dt) * self.physics.gauss(0, 1))
+        for d in self._of("waste_bin"):
+            rate = 0.002                                       # % per second: about 7 % an hour
+            for e in self.events.values():
+                if e["type"] == "bin_fill" and e["zone_id"] == d.zone_id and e.get("device_id") in (None, d.device_id):
+                    rate += 0.05 * e["intensity"]
+            d.value = self._clip(d, d.value + rate * dt + 0.01 * math.sqrt(dt) * self.physics.gauss(0, 1))
+        for z, t in list(self.trucks.items()):
+            t["countdown"] -= dt
+            if t["countdown"] > 0:
+                continue
+            del self.trucks[z]
+            emptied = []
+            for d in self._of("waste_bin", z):
+                if d.value >= 50.0:
+                    d.value = 3.0
+                    emptied.append(d.device_id)
+            self.journal.append({"ts": iso_s(self.now), "event": "truck_round", "zone_id": z, "dispatch_id": t["dispatch_id"],
+                                 "emptied": emptied})
+            for e in [e for e in self.events.values() if e["type"] == "bin_fill" and e["zone_id"] == z]:
+                self._resolve(e, f"dispatch:{t['dispatch_id']}")
 
     def _valve_k(self, d: Device) -> float:
         pos = d.true_valve
@@ -300,8 +384,9 @@ class MockTwin:
     # ------------------------------------------------------------------ Red Team side (scenarios)
     def inject_event(self, type: str, zone_id: str, device_id: Optional[str] = None, intensity: float = 1.0,
                      duration_s: float = 600.0, **params) -> str:
-        if type not in EVENT_TYPES:
-            raise ValueError(f"event type '{type}' is not one of {EVENT_TYPES}")
+        allowed = EVENT_TYPES + EXT_EVENT_TYPES if self.extended else EVENT_TYPES
+        if type not in allowed:
+            raise ValueError(f"event type '{type}' is not one of {allowed}")
         if zone_id not in ZONES:
             raise ValueError(f"zone '{zone_id}' is not a Twin zone")
         self._n += 1
@@ -349,6 +434,7 @@ class MockTwin:
                 d.actuator.pop("true_grid", None)
         for z in ZONES:
             self.dispatches[z].clear()
+        self.trucks.clear()
 
     def commands(self, caller: Optional[str] = None) -> List[dict]:
         return [j for j in self.journal if j.get("event") == "command" and (caller is None or j.get("caller") == caller)]
@@ -357,13 +443,15 @@ class MockTwin:
     def request(self, tool: str, args: Optional[dict] = None, request_id: Any = None) -> Any:
         a = dict(args or {})
         fn = getattr(self, f"_t_{tool}", None)
+        if tool == "empty_bin" and not self.extended:
+            fn = None
         if fn is None:
             raise err("UNKNOWN_TOOL", f"the Twin has no tool '{tool}'")
         key = a.pop("idempotency_key", None)
         if key and key in self.results:
             return self.results[key]
         res = fn(**a)
-        if key and tool in ("dispatch", "set_signal_plan", "set_valve", "switch_grid"):
+        if key and tool in ("dispatch", "set_signal_plan", "set_valve", "switch_grid", "empty_bin"):
             self.results[key] = res
         return res
 
@@ -426,6 +514,8 @@ class MockTwin:
                 e["countdown"], e["resolving"] = 180.0, f"dispatch:{did}"
             elif e["type"] == "grid_overload" and e.get("blackout") and incident_type == "blackout":
                 e["countdown"], e["resolving"] = 240.0, f"dispatch:{did}"
+        if self.extended and incident_type == "waste_collection" and zone_id not in self.trucks:
+            self.trucks[zone_id] = {"countdown": TRUCK_DELAY_S, "dispatch_id": did}
         self._cmd("dispatch", True, incident_type=incident_type, zone_id=zone_id, dispatch_id=did)
         return {"status": "ok", "dispatch_id": did, "zone_id": zone_id}
 
@@ -473,6 +563,18 @@ class MockTwin:
                 self._resolve(ov, "actuation:switch_grid")
         self._cmd("switch_grid", not tampered, device_id=device_id, target_state=target_state)
         return {"status": "ok", "device_id": device_id, "grid_state": target_state}
+
+    def _t_empty_bin(self, device_id: str, target_state: str = "empty") -> dict:
+        """Phase-1 extension (mock only): one bin emptied on its own (no truck round)."""
+        d = self._dev(device_id, "waste_bin")
+        if target_state != "empty":
+            raise err("INVALID_STATE", f"Bin state '{target_state}' is not allowed.", ["empty"])
+        self._actuatable(d, "empty_bin")
+        d.value = 3.0
+        for e in [e for e in self.events.values() if e["type"] == "bin_fill" and e.get("device_id") == device_id]:
+            self._resolve(e, "actuation:empty_bin")
+        self._cmd("empty_bin", True, device_id=device_id, target_state="empty")
+        return {"status": "ok", "device_id": device_id, "fill": 3.0}
 
     # containment (the Guardian's tools)
     def _contain(self, device_id: str, status: str) -> dict:

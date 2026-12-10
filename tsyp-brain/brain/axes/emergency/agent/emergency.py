@@ -16,6 +16,10 @@ decide
     accident    dispatch(medical_emergency, zone); transportation green_wave for the responders (A2A)
     fire        dispatch(fire, zone)
     valve fault dispatch(flood, zone): crews to the valve that does not respond, and the finding names it
+    earthquake  (phase-1 extension, mock only) a seismic station zN-ss1 at `quake_dispatch_mmi` or more for
+                `quake_samples` readings, confirmed by at least `quake_confirm_stations` stations feeling it
+                (MMI `quake_felt_mmi` or more): dispatch(earthquake, zone) for each zone shaken that hard, and a green
+                wave for the rescue teams (A2A). One station shaking alone is logged and never dispatches.
 explain
     every finding and plan names the readings, the threshold and the devices, in plain words
 """
@@ -31,9 +35,9 @@ from citybrain.contracts import Event, Location, devices_in, zone_of
 class EmergencyAgent(Agent):
     """Emergency: floods (valves), accidents and fires (dispatch); asks transportation for camera evidence and green waves."""
     axis = "emergency"
-    families = {"water_level", "emergency_call"}
+    families = {"water_level", "emergency_call", "seismic"}     # seismic: phase-1 extension (mock only)
     skills = {
-        "dispatch_unit": "send responders to a zone (input: zone, incident_type fire | medical_emergency | flood | blackout, "
+        "dispatch_unit": "send responders to a zone (input: zone, incident_type fire | medical_emergency | flood | blackout | earthquake, "
                          "reason); the emergency agent decides and calls the Twin's dispatch",
     }
 
@@ -48,12 +52,58 @@ class EmergencyAgent(Agent):
         self.accident: Dict[str, dict] = {}                  # zone -> {calls, cameras} of an open accident
         self.calm: Dict[str, int] = {}
         self.waves: set = set()                              # zones where we asked transportation for a green wave
+        self.quake_count: Dict[str, int] = {}                # zone -> readings in a row at dispatch level, confirmed
+        self.quake: set = set()                              # zones with rescue teams sent for an earthquake
+        self.quake_calm: Dict[str, int] = {}
+        self.tremor_noted: set = set()                       # zones where one station alone shook (logged once)
 
     # ------------------------------------------------------------------ detect
     def detect(self, ev: Event, city: CityView) -> List[Finding]:
         if ev.origin.family == "water_level":
             return self._flood(ev, city)
+        if ev.origin.family == "seismic":
+            return self._quake(ev, city)
         return self._calls(ev, city)
+
+    def _quake(self, ev: Event, city: CityView) -> List[Finding]:
+        """Phase-1 extension (mock only): earthquakes seen by the seismic stations zN-ss1."""
+        zone, dev, mmi = ev.zone, ev.origin.device_id, ev.value() or 0.0
+        felt, hit = self.num("quake_felt_mmi", 4.0), self.num("quake_dispatch_mmi", 6.0)
+        need = int(self.num("quake_confirm_stations", 2))
+        key = f"emergency:earthquake:{zone}"
+        if zone in self.quake:
+            self.quake_calm[zone] = self.quake_calm.get(zone, 0) + 1 if mmi < felt else 0
+            if self.quake_calm[zone] >= 3:
+                self.quake.discard(zone)
+                self.quake_calm[zone] = 0
+                return [Finding(key, f"Earthquake in {zone}", "earthquake", "info", 0.9,
+                                f"{dev} back to MMI {mmi:.1f} (below {felt:g}): the shaking is over", Location.of(zone),
+                                {"readings": [ev.reading_id]}, resolved=True)]
+            return []
+        shaking = sorted(((d, city.value(d) or 0.0) for d in city.family("seismic") if city.usable(d)
+                          and (city.value(d) or 0.0) >= felt), key=lambda x: -x[1])
+        if mmi < hit:
+            self.quake_count[zone] = 0
+            return []
+        if len(shaking) < need:
+            self.quake_count[zone] = 0
+            if zone in self.tremor_noted:
+                return []
+            self.tremor_noted.add(zone)
+            return [Finding(f"emergency:tremor:{zone}", f"Shaking at {dev}", "tremor", "watch", 0.4,
+                            f"{dev} reads MMI {mmi:.1f} but only {len(shaking)} station(s) feel it (need {need}): "
+                            "no dispatch on one station alone", Location.of(zone), {"readings": [ev.reading_id]})]
+        self.quake_count[zone] = self.quake_count.get(zone, 0) + 1
+        if self.quake_count[zone] < int(self.num("quake_samples", 2)) or self._recent(zone, "earthquake", city):
+            return []
+        self.quake.add(zone)
+        strongest = shaking[0][0]
+        top = ", ".join(f"{d} MMI {v:.1f}" for d, v in shaking[:4])
+        return [Finding(key, f"Earthquake in {zone}", "earthquake", "critical", 0.9,
+                        f"{dev} at MMI {mmi:.1f} (dispatch level {hit:g}) for {self.quake_count[zone]} readings, "
+                        f"confirmed by {len(shaking)} stations ({top}); strongest {strongest}", Location.of(zone),
+                        {"readings": [city.latest[d].reading_id for d, _ in shaking[:6] if d in city.latest],
+                         "stations": [d for d, _ in shaking]})]
 
     def _flood(self, ev: Event, city: CityView) -> List[Finding]:
         zone = ev.zone
@@ -156,7 +206,8 @@ class EmergencyAgent(Agent):
         if task.skill != "dispatch_unit":
             return super().on_task(task, city)
         zone, kind = self.zone_arg(task), str(task.input.get("incident_type") or "")
-        if zone is None or kind not in ("fire", "medical_emergency", "flood", "blackout", "air_hazard", "medical_surge"):
+        if zone is None or kind not in ("fire", "medical_emergency", "flood", "blackout", "air_hazard", "medical_surge",
+                                        "earthquake"):
             self.a2a.update(task, "rejected", "dispatch_unit needs a zone (zone-1 .. zone-6) and an incident_type")
             return []
         if self._recent(zone, kind, city):
@@ -196,6 +247,13 @@ class EmergencyAgent(Agent):
                 self.flood_open[zone] = city.now
             return [Plan("set_valve", "open_valve", device_id=d, target_state="open", priority=0,
                          reason=f"{f.reason}: open the drainage valve at {d}") for d in pair]
+        if f.kind == "earthquake":
+            if not f.resolved:
+                return self._dispatch(f, zone, "earthquake", city)
+            if zone in self.waves:
+                self.waves.discard(zone)
+                self.ask("transportation", "end_green_wave", {"zone": zone}, f"earthquake in {zone} over", context=f.key)
+            return []
         if f.kind == "accident" and f.resolved and zone in self.waves:
             self.waves.discard(zone)
             self.ask("transportation", "end_green_wave", {"zone": zone}, f"accident in {zone} cleared", context=f.key)

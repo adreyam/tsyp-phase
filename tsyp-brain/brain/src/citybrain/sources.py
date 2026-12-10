@@ -20,8 +20,8 @@ import time
 from typing import Dict, List, Optional
 
 from .config import Config
-from .contracts import (DEVICE_ID_RE, METRIC, TWIN_STATUSES, Action, Event, Location, Origin, Reading, family_of, iso,
-                        iso_s, parse_ts, utc_now, zone_of)
+from .contracts import (TWIN_STATUSES, Action, Event, Location, Origin, Reading, family_of, is_device_id, iso, iso_s,
+                        metric_of, parse_ts, utc_now, zone_of)
 from .mcp_client import TwinError, as_list
 
 
@@ -39,7 +39,7 @@ class ReadingNormaliser:
         if not isinstance(r, dict):
             raise ValueError("a reading must be a JSON object")
         dev = str(r.get("device_id", ""))[:48]
-        if not DEVICE_ID_RE.match(dev) or (registry and dev not in registry):
+        if not is_device_id(dev) or (registry and dev not in registry):
             raise ValueError(f"unregistered device '{dev}' (not in the Twin's list_devices): reading ignored")
         fam = family_of(dev)
         if r.get("device_type") not in (None, fam):
@@ -79,7 +79,7 @@ class ReadingNormaliser:
                      ts=ts, source=self.source, scenario_id=self.scenario_id, type="reading", twin_status=status,
                      state={"sig": str(r.get("sig") or "")[:120]},
                      origin=Origin(layer="twin", device_id=dev, family=fam, kind="sensor"), location=Location.of(zone),
-                     readings={METRIC[fam]: Reading(value=value, unit=str(r.get("unit") or "")[:16])})
+                     readings={metric_of(fam): Reading(value=value, unit=str(r.get("unit") or "")[:16])})
 
     def feedback(self, action: Action, answer: Optional[dict], error: Optional[TwinError]) -> Event:
         """The Twin's answer to a command, as an event on the same trace (closes the timeline)."""
@@ -184,7 +184,7 @@ class TwinBackedSource(TwinSource):
             rows = as_list(self.client.request("list_devices", {}))
             reg = {}
             for row in rows:
-                if isinstance(row, dict) and DEVICE_ID_RE.match(str(row.get("device_id", ""))):
+                if isinstance(row, dict) and is_device_id(str(row.get("device_id", ""))):
                     reg[row["device_id"]] = row
             if reg:
                 self.registry = reg

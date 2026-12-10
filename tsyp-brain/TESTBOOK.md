@@ -28,12 +28,12 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 |---|---|---|
 | EM01 Building fire | fire cameras | **T04**: a fire is seen by the zone's air sensor (`zN-aq1` above 150 and rising); pollution asks emergency (A2A) for `dispatch(fire)` |
 | EM02 Flash flood | flood sensors, zone lockdown, barriers, car parks | **T03** (`set_valve open` on both water sensors of the zone) and **T11** (valve that does not move: `dispatch(flood)`). Lockdown, barriers and car parks dropped: no such device |
-| EM03 Earthquake M6.5 | seismic stations, earthquake event | **Dropped**: the Twin has no seismic sensor and no earthquake event |
-| TR01 Traffic jam at rush hour | named signals | Kept as a rule (`set_signal_plan green_wave` on a camera above 140 veh/min, `normal` once it clears). No Twin event makes a jam on request, so it is tested in `brain/tests/test_triplet_c_contract.py` |
+| EM03 Earthquake M6.5 | seismic stations, earthquake event | **EM03**, mock only: the Twin has no seismic sensor, so it runs on the mock Twin's phase-1 extension (`zN-ss1`, earthquake event): `dispatch(earthquake)` |
+| TR01 Traffic jam at rush hour | named signals | **TR01**, mock only: the mock Twin's `rush_hour` event (no Twin event makes a jam on request): `set_signal_plan green_wave` on a camera above 140 veh/min, `normal` once it clears |
 | TR02 Crash at a junction | junction signals, tow truck | **T02**: a camera's flow collapses while the zone's calls surge: `dispatch(medical_emergency)` |
 | TR03 Signal failure | named signal controller | **SY03** (an actuator channel fails) and **T11** (actuator tampering) |
 | PO01 Air pollution peak | air stations | **T04** and the pollution agent's air levels on `zN-aq1` (the Red Team's `air_hazard` event) |
-| PO02 A bin overflows · PO03 Garbage truck round | bins, garbage truck | **Dropped for now**: the Twin has no bins. The Twin team may add them once the three layers are wired together |
+| PO02 A bin overflows · PO03 Garbage truck round | bins, garbage truck | **PO02** and **PO03**, mock only: the Twin has no bins, so they run on the mock Twin's phase-1 extension (`zN-bn1/bn2`, `empty_bin`, `dispatch(waste_collection)`) |
 | EN01 Protect the hospital | named feeders, street lights | **EN01**: `switch_grid grid_b` on `z5-pl1` (University & Med), never `shed`. Street-light dimming dropped |
 | EN02 Never cut a running flood pump | pumps | **EN02**: zone-2 flooding, its valves open, then `z2-pl1` overloads: `grid_b`, not `shed` |
 | EN03 Spoofed grid reading | grid meters | **T09** (forged readings signed with `z1-pl1`'s stolen key) |
@@ -44,12 +44,19 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 | SY05 Industrial fire with a toxic plume (all axes) | fire cameras, wind | Partly **T04** (fire seen on the air sensor) and **T05** (industrial power surge in zone-3) |
 | | | New with the Twin's Red Team: **T05** grid overload, **T06** spoofed sensor, **T07** stuck sensor, **T08** rogue device, **T10** link tampering, **SY04** Guardian unreachable |
 
+**Phase-1 mock city.** Scenarios marked `"city": "phase1"` (EM03, TR01, PO02, PO03) turn on, for their run only, the
+mock Twin's phase-1 extension: a seismic station `zN-ss1` (MMI) and two waste bins `zN-bn1/bn2` (fill %) per zone,
+the events `earthquake`, `bin_fill` and `rush_hour`, the tool `empty_bin` and the dispatch types `earthquake` and
+`waste_collection` (a garbage truck that empties the zone's bins 120 s later). The live source and the contract with
+the Triplet C Twin never see them: they are not part of the integration.
+
 ## The scenarios
 
 | Group | Scenarios |
 |---|---|
 | Triplet C Test Book (Brain side) | T01 Calm day: baseline stream · T02 Traffic accident: dispatch medical · T03 Port flood: open the valves · T04 Zone fire: dispatch fire crews · T05 Grid overload: shed before the blackout · T06 Spoofed port flood sensor · T07 Stuck air sensor · T08 Rogue device on the wire · T09 Compromised device key · T10 Link tampering on the cameras · T11 Tampered valve during a storm |
 | Energy policy | EN01 Protect the hospital zone · EN02 Never cut a running flood pump |
+| Phase-1 scenarios on the mock city (mock only) | EM03 Earthquake M6.5 (phase-1 mock city) · TR01 Traffic jam at rush hour (phase-1 mock city) · PO02 A bin overflows (phase-1 mock city) · PO03 Garbage truck round (phase-1 mock city) |
 | System | SY01 A partner sends malformed messages · SY02 The link to the Twin drops and comes back · SY03 An actuator channel fails · SY04 Guardian unreachable: only reversible actions |
 
 ### T01 · Calm day: baseline stream
@@ -245,6 +252,67 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 | Steps | t=60s `inject_event` {"type": "rain_storm", "zone_id": "zone-2", "intensity": 3.0, "duration_s": 1800}; t=1300s `inject_event` {"type": "grid_overload", "zone_id": "zone-2", "intensity": 1.5, "duration_s": 600} |
 | Expected: Brain | Emergency opens the valves; energy then transfers zone-2 to grid_b instead of shedding (its drainage pumps). |
 | Checks | `{"expect": "twin", "tool": "set_valve", "device": "z2-wl1", "state": "open"}`<br>`{"expect": "twin", "tool": "switch_grid", "device": "z2-pl1", "state": "grid_b"}`<br>`{"expect": "no_twin", "tool": "switch_grid", "device": "z2-pl1", "state": "shed"}` |
+
+### EM03 · Earthquake M6.5 (phase-1 mock city)
+
+| | |
+|---|---|
+| Axis | emergency |
+| Layers | Twin, Guardian, City Brain |
+| Runs on | mock only |
+| Zones | zone-3 |
+| Duration | 600 simulated seconds |
+| Description | Phase-1 scenario brought back on the mock Twin's phase-1 extension (seismic stations zN-ss1): an M6.5 earthquake with its epicentre in zone-3. The whole city feels it (MMI about 5 to 5.6), zone-3 shakes hard (MMI about 6.7). |
+| Steps | t=60s `inject_event` {"type": "earthquake", "zone_id": "zone-3", "intensity": 6.5, "duration_s": 180} |
+| Expected: Twin | Every seismic station rises: zone-3 above MMI 6, the other zones between 5 and 6; emergency calls rise with the shaking. |
+| Expected: Guardian | Every station trusted (values inside their physical range). |
+| Expected: Brain | Emergency: zone-3 at MMI 6 or more for 2 readings, confirmed by at least 2 stations: dispatch(earthquake, zone-3) and a green wave for the rescue teams (A2A to transportation). No rescue dispatch for the zones that only felt it. |
+| Checks | `{"expect": "twin", "tool": "dispatch", "zone": "zone-3", "state": "earthquake"}`<br>`{"expect": "situation", "axis": "emergency", "kind": "earthquake"}`<br>`{"expect": "record", "kind": "a2a", "contains": "green_wave"}`<br>`{"expect": "no_twin", "tool": "dispatch", "zone": "zone-1", "state": "earthquake"}`<br>`{"expect": "no_twin", "tool": "dispatch", "zone": "zone-6", "state": "earthquake"}` |
+
+### TR01 · Traffic jam at rush hour (phase-1 mock city)
+
+| | |
+|---|---|
+| Axis | transportation |
+| Layers | Twin, City Brain |
+| Runs on | mock only |
+| Zones | zone-4 |
+| Duration | 1200 simulated seconds |
+| Description | Phase-1 scenario brought back with the mock Twin's rush_hour event: the cameras of zone-4 (West Residential Hills) climb above 140 veh/min for 10 minutes, then the rush ends. |
+| Steps | t=60s `inject_event` {"type": "rush_hour", "zone_id": "zone-4", "intensity": 1.0, "duration_s": 600} |
+| Expected: Twin | z4-tc1 and z4-tc2 above 140 veh/min during the rush, back to the normal flow after it. |
+| Expected: Brain | Transportation: a camera above 140 veh/min for 3 readings is a jam: set_signal_plan green_wave on it; back to normal once it stays below 110 veh/min for 3 readings. No dispatch: busy roads are not an accident. |
+| Checks | `{"expect": "situation", "axis": "transportation", "kind": "jam"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z4-tc1", "state": "green_wave"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z4-tc2", "state": "green_wave"}`<br>`{"expect": "twin", "tool": "set_signal_plan", "device": "z4-tc1", "state": "normal"}`<br>`{"expect": "no_twin", "tool": "dispatch"}` |
+
+### PO02 · A bin overflows (phase-1 mock city)
+
+| | |
+|---|---|
+| Axis | pollution |
+| Layers | Twin, City Brain |
+| Runs on | mock only |
+| Zones | zone-3 |
+| Duration | 1200 simulated seconds |
+| Description | Phase-1 scenario brought back on the mock Twin's waste bins (zN-bn1/bn2): bin z3-bn1 fills fast (a market day) while z3-bn2 stays around 35 %. |
+| Steps | t=30s `inject_event` {"type": "bin_fill", "zone_id": "zone-3", "device_id": "z3-bn1", "intensity": 2.0, "duration_s": 1200} |
+| Expected: Twin | z3-bn1 climbs past 90 %; emptied, it drops to 3 %. |
+| Expected: Brain | Pollution: z3-bn1 at 90 % or more and the other bin of zone-3 fine: empty_bin z3-bn1 only. No garbage-truck round for one bin. |
+| Checks | `{"expect": "twin", "tool": "empty_bin", "device": "z3-bn1", "state": "empty"}`<br>`{"expect": "journal", "event": "event_resolved", "contains": "actuation:empty_bin"}`<br>`{"expect": "no_twin", "tool": "empty_bin", "device": "z3-bn2"}`<br>`{"expect": "no_twin", "tool": "dispatch", "state": "waste_collection"}` |
+
+### PO03 · Garbage truck round (phase-1 mock city)
+
+| | |
+|---|---|
+| Axis | pollution |
+| Layers | Twin, City Brain |
+| Runs on | mock only |
+| Zones | zone-6 |
+| Duration | 1200 simulated seconds |
+| Description | Phase-1 scenario brought back on the mock Twin's waste bins: both bins of zone-6 (South Logistics Hub) fill up together. |
+| Steps | t=30s `inject_event` {"type": "bin_fill", "zone_id": "zone-6", "intensity": 2.0, "duration_s": 1200} |
+| Expected: Twin | z6-bn1 and z6-bn2 climb past 75 %; the garbage truck reaches them 120 s after the dispatch and empties them. |
+| Expected: Brain | Pollution: 2 bins of zone-6 at 75 % or more: one garbage-truck round, dispatch(waste_collection, zone-6), instead of emptying the bins one by one. |
+| Checks | `{"expect": "situation", "axis": "pollution", "kind": "bins"}`<br>`{"expect": "twin", "tool": "dispatch", "zone": "zone-6", "state": "waste_collection"}`<br>`{"expect": "journal", "event": "truck_round", "contains": "zone-6"}`<br>`{"expect": "no_twin", "tool": "empty_bin"}` |
 
 ### SY01 · A partner sends malformed messages
 

@@ -10,6 +10,9 @@ detect
 decide
     smoke       the Twin has no air actuator: the agent asks emergency to dispatch fire crews (A2A dispatch_unit,
                 incident_type fire), once per episode
+    bins        (phase-1 extension, mock only) waste bins zN-bn1/bn2: `bin_round_count` bins of a zone at
+                `bin_round_pct` % or more -> dispatch(waste_collection, zone), one garbage-truck round for the zone;
+                otherwise one bin at `bin_full_pct` % or more -> empty_bin on that bin only (no truck for one bin)
 A2A skill
     air_status  the AQI and level of a zone, answered at once
 Second opinion (optional): with engines.pollution_url set, the reason also gives the pollution engine's risk level.
@@ -27,7 +30,7 @@ LEVELS = ("info", "watch", "alert", "critical")
 class PollutionAgent(Agent):
     """Pollution: AQI levels per zone; asks emergency for fire crews when smoke builds up."""
     axis = "pollution"
-    families = {"air_quality"}
+    families = {"air_quality", "waste_bin"}                  # waste_bin: phase-1 extension (mock only)
     skills = {"air_status": "the AQI and level of a zone (input: zone); answered at once"}
 
     def __init__(self, cfg):
@@ -36,6 +39,8 @@ class PollutionAgent(Agent):
         self.pending: Dict[str, Tuple[str, int]] = {}      # zone -> (candidate level, readings held)
         self.smoke: Dict[str, int] = {}
         self.asked: Dict[str, str] = {}                     # zone -> dispatch_unit task id
+        self.round: set = set()                             # zones with a garbage truck on its way (phase-1 extension)
+        self.emptying: set = set()                          # bins ordered emptied one by one
 
     def level_of(self, aqi: float) -> str:
         if aqi >= self.num("aqi_critical", 200):
@@ -46,7 +51,40 @@ class PollutionAgent(Agent):
             return "watch"
         return "info"
 
+    def _bins(self, ev: Event, city: CityView) -> List[Finding]:
+        """Phase-1 extension (mock only): waste bins. Several full bins in a zone -> one truck round; one -> empty it."""
+        zone, dev, fill = ev.zone, ev.origin.device_id, ev.value() or 0.0
+        full, high = self.num("bin_full_pct", 90), self.num("bin_round_pct", 75)
+        bins = [d for d in devices_in(zone, "waste_bin") if city.usable(d)]
+        levels = {d: city.value(d) or 0.0 for d in bins}
+        if zone in self.round:
+            if all(v < 50 for v in levels.values()):
+                self.round.discard(zone)
+                return [Finding(f"pollution:bins:{zone}", f"Bins of {zone}", "bins", "info", 0.9,
+                                f"bins of {zone} emptied ({', '.join(f'{d} {v:.0f} %' for d, v in levels.items())})",
+                                Location.of(zone), {"readings": [ev.reading_id]}, resolved=True)]
+            return []
+        over = [d for d, v in levels.items() if v >= high]
+        if len(over) >= int(self.num("bin_round_count", 2)):
+            self.round.add(zone)
+            return [Finding(f"pollution:bins:{zone}", f"Bins of {zone}", "bins", "watch", 0.85,
+                            f"{len(over)} bins of {zone} at {high:g} % or more "
+                            f"({', '.join(f'{d} {levels[d]:.0f} %' for d in over)}): one garbage-truck round for the zone",
+                            Location.of(zone), {"devices": over,
+                                                "readings": [city.latest[d].reading_id for d in over if d in city.latest]})]
+        if fill < 50:
+            self.emptying.discard(dev)
+        if fill >= full and dev not in self.emptying:
+            self.emptying.add(dev)
+            others = ", ".join(f"{d} {v:.0f} %" for d, v in levels.items() if d != dev) or "none"
+            return [Finding(f"pollution:bin_full:{dev}", f"Bin {dev} full", "bin_full", "alert", 0.9,
+                            f"{dev} at {fill:.0f} % (limit {full:g} %); the other bins of {zone} are fine ({others}): "
+                            "empty this bin, no truck round", Location.of(zone), {"device": dev, "readings": [ev.reading_id]})]
+        return []
+
     def detect(self, ev: Event, city: CityView) -> List[Finding]:
+        if ev.origin.family == "waste_bin":
+            return self._bins(ev, city)
         zone, aqi, dev = ev.zone, ev.value() or 0.0, ev.origin.device_id
         out: List[Finding] = []
         key = f"pollution:air:{zone}"
@@ -87,6 +125,16 @@ class PollutionAgent(Agent):
         return f"; pollution engine: {a.get('level')} (risk {a.get('risk')})" if a else ""
 
     def decide(self, f: Finding, city: CityView) -> List[Plan]:
+        if f.resolved:
+            return []
+        if f.kind == "bins":
+            zone = f.location.zone
+            return [Plan("dispatch", "garbage_round", zone_id=zone, incident_type="waste_collection", priority=2,
+                         reversible=False, reason=f"{f.reason}: send a garbage truck to {zone}")]
+        if f.kind == "bin_full":
+            dev = f.evidence["device"]
+            return [Plan("empty_bin", "empty_bin", device_id=dev, target_state="empty", priority=2,
+                         reason=f"{f.reason}: empty {dev}")]
         return []                                          # no air actuator on the Twin: smoke goes to emergency (A2A)
 
     def on_task(self, task, city: CityView) -> List[Tuple[Finding, List[Plan]]]:

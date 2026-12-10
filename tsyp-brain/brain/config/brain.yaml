@@ -76,6 +76,11 @@ agents:
     accident_calls: 6               # emergency calls per minute in the zone ...
     accident_flow_ratio: 0.5        # ... and a camera below this share of the zone's normal flow -> medical dispatch
     dispatch_hold_s: 600            # sim seconds before the same zone gets the same dispatch again
+    # phase-1 extension (mock only: seismic stations zN-ss1 exist only in "city": "phase1" scenarios)
+    quake_felt_mmi: 4.0             # a station at this MMI or more feels the earthquake
+    quake_dispatch_mmi: 6.0         # a zone shaking this hard gets rescue teams: dispatch(earthquake)
+    quake_confirm_stations: 2       # ... only if at least this many stations feel it (one station alone never dispatches)
+    quake_samples: 2
   transportation:
     jam_flow: 140                   # veh/min held for jam_samples readings -> green_wave on that camera
     jam_samples: 3
@@ -88,6 +93,10 @@ agents:
     aqi_critical: 200
     persist_samples: 3
     clear_samples: 3
+    # phase-1 extension (mock only: waste bins zN-bn1/bn2 exist only in "city": "phase1" scenarios)
+    bin_full_pct: 90                # one bin this full (and the zone's other bins fine) -> empty_bin on it
+    bin_round_pct: 75               # bin_round_count bins of a zone this full -> one garbage-truck round
+    bin_round_count: 2
   energy:
     shed_mw: 108                    # a substation above this -> switch_grid shed (the Twin blacks out after 60 s > 114 MW)
     restore_mw: 90                  # back to grid_a below this

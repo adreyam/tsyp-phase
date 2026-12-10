@@ -24,6 +24,10 @@ Steps ({"at": sim seconds, "do": ...}):
     actuator_fault {"value": true|false}            every command fails on the Brain's actuator channel (both sources)
 Any step and any check may carry "modes": ["mock"] or ["live"].
 
+"city": "phase1" (mock only) turns on the phase-1 extension for the run: seismic stations zN-ss1, waste bins
+zN-bn1/bn2, the events earthquake, bin_fill and rush_hour, the tool empty_bin and the dispatch types earthquake and
+waste_collection. It is turned off again when the run ends, so every other scenario and the live path never see it.
+
 Checks (all must pass):
     {"expect": "action", "agent"?, "tool"?, "device"?, "zone"?, "state"?}     an action the Brain sent
     {"expect": "no_action", same filters}           {"expect": "max_actions", "value": n}
@@ -256,6 +260,16 @@ class ScenarioRunner:
         elif do == "actuator_fault":
             b.source.actuator_fault = bool(s.get("value", True))
 
+    def _phase1(self, on: bool) -> None:
+        """The phase-1 extension (mock Twin only): devices, events and tools the Triplet C Twin does not have."""
+        from .contracts import set_mock_extensions
+        twin = self._twin()
+        if twin is None or not hasattr(twin, "set_extended"):
+            return
+        twin.set_extended(on)
+        set_mock_extensions(on)
+        self.brain.source.refresh_registry(force=True)
+
     def _reset(self) -> None:
         twin, g = self._twin(), getattr(self.brain.guardian, "g", None)
         if twin is not None:
@@ -280,6 +294,8 @@ class ScenarioRunner:
         if spec.get("invalid"):
             self.result = {"id": spec["id"], "verdict": "FAIL", "checks": [], "error": spec["name"]}
             return self.result
+        if spec.get("city") == "phase1" and self._twin() is None:
+            spec = {**spec, "modes": ["mock"]}
         if b.source.name not in spec.get("modes", ["mock", "live"]):
             self.result = {"id": spec["id"], "verdict": "SKIPPED", "checks": [],
                            "error": f"this scenario does not run on the {b.source.name} source"}
@@ -292,6 +308,7 @@ class ScenarioRunner:
         try:
             with b.lock:
                 self._reset()
+                self._phase1(spec.get("city") == "phase1")
                 if twin is not None:
                     twin.journal.clear()
                 b.orch.fresh_start()
@@ -347,10 +364,14 @@ class ScenarioRunner:
                 b.source.norm.scenario_id = None
                 if twin is not None:
                     self._reset()
+                    self._phase1(False)
                     b.source.speed = 1.0
             self.state = self.result["verdict"].lower()
             return self.result
         finally:
+            if spec.get("city") == "phase1":
+                with b.lock:
+                    self._phase1(False)
             b.audit.remove_sink(fh)
             fh.close()
 

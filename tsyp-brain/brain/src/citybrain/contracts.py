@@ -65,7 +65,54 @@ INCIDENT_TYPES = ("medical_surge", "medical_emergency", "flood", "traffic_accide
 TWIN_STATUSES = ("ok", "isolated", "quarantined", "rolled_back", "modelled")   # the Twin's DeviceStatusEnum
 TOOL_FAMILY = {"set_signal_plan": "traffic_camera", "set_valve": "water_level", "switch_grid": "power_load"}
 _VALVE_RATIO = re.compile(r"^(100|[0-9]{1,2})(\.[0-9]+)?%$")
-_EXAMPLE = {"traffic_camera": "z1-tc1", "water_level": "z1-wl1", "power_load": "z1-pl1"}
+_EXAMPLE = {"traffic_camera": "z1-tc1", "water_level": "z1-wl1", "power_load": "z1-pl1", "waste_bin": "z1-bn1"}
+
+# ------------------------------------------------------------------ mock-only extension (phase-1 devices)
+# The phase-1 Test Book had seismic stations, waste bins and a garbage truck. The Triplet C Twin has none, so these
+# exist ONLY on the mock Twin and ONLY while a scenario that asks for them ("city": "phase1") is running. Off by
+# default: the live source, the Kafka/MCP path and the contract with the Triplet C Twin never see them.
+EXT_DEVICE_ID_RE = re.compile(r"^z([1-6])-(ss|bn)([0-9]{1,2})$")
+EXT_FAMILIES = {"ss": "seismic", "bn": "waste_bin"}
+EXT_METRIC = {"seismic": "mmi", "waste_bin": "fill"}
+EXT_UNITS = {"seismic": "MMI", "waste_bin": "%"}
+EXT_DEVICE_SUFFIXES = ("ss1", "bn1", "bn2")
+EXT_TOOLS = ("empty_bin",)
+EXT_TOOL_FAMILY = {"empty_bin": "waste_bin"}
+EXT_TOOL_STATES = {"empty_bin": ("empty",)}
+EXT_INCIDENT_TYPES = ("earthquake", "waste_collection")
+_EXT = {"on": False}
+
+
+def set_mock_extensions(on: bool) -> None:
+    """Turn the phase-1 mock devices on or off (the scenario runner does it, on the mock source only)."""
+    _EXT["on"] = bool(on)
+
+
+def mock_extensions() -> bool:
+    return _EXT["on"]
+
+
+def _match(device_id: str):
+    m = DEVICE_ID_RE.match(device_id or "")
+    if m is None and _EXT["on"]:
+        m = EXT_DEVICE_ID_RE.match(device_id or "")
+    return m
+
+
+def is_device_id(device_id: str) -> bool:
+    return _match(device_id) is not None
+
+
+def metric_of(family: str) -> str:
+    return METRIC.get(family) or (EXT_METRIC.get(family, "") if _EXT["on"] else "")
+
+
+def tools() -> tuple:
+    return TOOLS + EXT_TOOLS if _EXT["on"] else TOOLS
+
+
+def incident_types() -> tuple:
+    return INCIDENT_TYPES + EXT_INCIDENT_TYPES if _EXT["on"] else INCIDENT_TYPES
 
 
 def all_devices() -> List[str]:
@@ -73,18 +120,19 @@ def all_devices() -> List[str]:
 
 
 def family_of(device_id: str) -> Optional[str]:
-    m = DEVICE_ID_RE.match(device_id or "")
-    return FAMILIES[m.group(2)] if m else None
+    m = _match(device_id)
+    return {**FAMILIES, **EXT_FAMILIES}[m.group(2)] if m else None
 
 
 def zone_of(device_id: str) -> Optional[str]:
-    m = DEVICE_ID_RE.match(device_id or "")
+    m = _match(device_id)
     return f"zone-{m.group(1)}" if m else None
 
 
 def devices_in(zone: str, family: Optional[str] = None) -> List[str]:
     n = zone.split("-")[1]
-    return [d for d in (f"z{n}-{s}" for s in DEVICE_SUFFIXES) if family is None or family_of(d) == family]
+    sufs = DEVICE_SUFFIXES + EXT_DEVICE_SUFFIXES if _EXT["on"] else DEVICE_SUFFIXES
+    return [d for d in (f"z{n}-{s}" for s in sufs) if family is None or family_of(d) == family]
 
 
 def utc_now() -> datetime:
@@ -161,7 +209,7 @@ class Origin(Strict):
 
     @model_validator(mode="after")
     def twin_style_id(self) -> "Origin":
-        ok = SYSTEM_ID_RE.match(self.device_id) if self.kind == "system" else DEVICE_ID_RE.match(self.device_id)
+        ok = SYSTEM_ID_RE.match(self.device_id) if self.kind == "system" else _match(self.device_id)
         if not ok:
             raise ValueError(f"device_id '{self.device_id}' is not a Twin device id (expected e.g. z2-wl1, z1-tc1)")
         return self
@@ -199,7 +247,7 @@ class Event(Strict):
 
     def value(self, metric: Optional[str] = None, default: Optional[float] = None) -> Optional[float]:
         """The reading's value (its family's metric unless another one is named)."""
-        r = self.readings.get(metric or METRIC.get(self.origin.family, ""))
+        r = self.readings.get(metric or metric_of(self.origin.family))
         return r.value if r is not None else default
 
     def dump(self) -> dict:
@@ -237,7 +285,7 @@ class Verdict(Strict):
 
 class ActionTarget(Strict):
     """One Twin MCP actuation call. device tools take device_id + target_state; dispatch takes zone_id + incident_type."""
-    tool: Literal["dispatch", "set_signal_plan", "set_valve", "switch_grid"]
+    tool: str = Field(json_schema_extra={"enum": list(TOOLS)})
     device_id: Optional[str] = None
     target_state: Optional[str] = Field(default=None, max_length=32)
     zone_id: Optional[str] = None
@@ -245,16 +293,19 @@ class ActionTarget(Strict):
 
     @model_validator(mode="after")
     def valid_call(self) -> "ActionTarget":
+        if self.tool not in tools():
+            raise ValueError(f"tool '{self.tool}' is not one of {list(tools())}")
         if self.tool == "dispatch":
             if self.zone_id not in ZONES:
                 raise ValueError(f"dispatch needs zone_id zone-1 .. zone-6, not '{self.zone_id}'")
-            if self.incident_type not in INCIDENT_TYPES:
-                raise ValueError(f"dispatch incident_type '{self.incident_type}' is not one of {list(INCIDENT_TYPES)}")
+            if self.incident_type not in incident_types():
+                raise ValueError(f"dispatch incident_type '{self.incident_type}' is not one of {list(incident_types())}")
             return self
-        fam = TOOL_FAMILY[self.tool]
+        fam = {**TOOL_FAMILY, **EXT_TOOL_FAMILY}[self.tool]
         if family_of(self.device_id or "") != fam:
             raise ValueError(f"{self.tool} acts on a {fam} device (e.g. {_EXAMPLE[fam]}), not '{self.device_id}'")
-        allowed = {"set_signal_plan": SIGNAL_PLANS, "set_valve": VALVE_STATES, "switch_grid": GRID_STATES}[self.tool]
+        allowed = {"set_signal_plan": SIGNAL_PLANS, "set_valve": VALVE_STATES, "switch_grid": GRID_STATES,
+                   **EXT_TOOL_STATES}[self.tool]
         if self.target_state not in allowed and not (self.tool == "set_valve" and _VALVE_RATIO.match(self.target_state or "")):
             raise ValueError(f"{self.tool} target_state '{self.target_state}' is not one of {list(allowed)}")
         return self
@@ -280,7 +331,8 @@ class ActionTarget(Strict):
 
 
 DECISION_INCIDENTS = {"flood": "flood", "accident": "medical_emergency", "fire": "fire", "air": "air_hazard",
-                      "overload": "grid_overload", "jam": "traffic_jam", "valve_fault": "flood"}
+                      "overload": "grid_overload", "jam": "traffic_jam", "valve_fault": "flood",
+                      "earthquake": "earthquake", "bins": "waste_collection", "bin_full": "waste_bin_full"}
 
 
 class Action(Strict):

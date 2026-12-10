@@ -1,0 +1,111 @@
+TR01  Traffic jam at rush hour (phase-1 mock city)
+====================================================================================================
+Result: PASS   source: mock   simulated: 1200.0 s
+
+Phase-1 scenario brought back with the mock Twin's rush_hour event: the cameras of zone-4 (West Residential
+  Hills) climb above 140 veh/min for 10 minutes, then the rush ends.
+
+EXPECTED
+  twin: z4-tc1 and z4-tc2 above 140 veh/min during the rush, back to the normal flow after it.
+  brain: Transportation: a camera above 140 veh/min for 3 readings is a jam: set_signal_plan green_wave on it;
+    back to normal once it stays below 110 veh/min for 3 readings. No dispatch: busy roads are not an
+    accident.
+
+CHECKS
+  [ok] situation axis transportation kind jam -> Opened [transportation] Traffic jam at z4-tc2 (watch)
+  [ok] twin tool set_signal_plan device z4-tc1 state green_wave -> Twin received set_signal_plan z4-tc1
+    green_wave (executed True)
+  [ok] twin tool set_signal_plan device z4-tc2 state green_wave -> Twin received set_signal_plan z4-tc2
+    green_wave (executed True)
+  [ok] twin tool set_signal_plan device z4-tc1 state normal -> Twin received set_signal_plan z4-tc1 normal
+    (executed True)
+  [ok] no_twin tool dispatch -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  situation Opened [transportation] Traffic jam at z4-tc2 (watch)
+  decision  [transportation] Traffic jam at z4-tc2: z4-tc2 above 140 veh/min for 3 readings (144 veh/min)
+  action    [transportation] set_signal_plan: z4-tc2 green_wave because z4-tc2 above 140 veh/min for 3
+    readings (144 veh/min): green wave at z4-tc2 to drain the queue
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [transportation] Traffic jam at z4-tc1 (watch)
+  decision  [transportation] Traffic jam at z4-tc1: z4-tc1 above 140 veh/min for 3 readings (142 veh/min)
+  action    [transportation] set_signal_plan: z4-tc1 green_wave because z4-tc1 above 140 veh/min for 3
+    readings (142 veh/min): green wave at z4-tc1 to drain the queue
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-1 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 8 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 8 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Closed [transportation] Traffic jam at z4-tc1 (resolved, watch)
+  decision  [transportation] Traffic jam at z4-tc1: z4-tc1 back below 110 veh/min (103 veh/min)
+  action    [transportation] set_signal_plan: z4-tc1 normal because z4-tc1 back below 110 veh/min (103
+    veh/min): z4-tc1 back to its normal plan
+  situation Closed [transportation] Traffic jam at z4-tc2 (resolved, watch)
+  decision  [transportation] Traffic jam at z4-tc2: z4-tc2 back below 110 veh/min (103 veh/min)
+  action    [transportation] set_signal_plan: z4-tc2 normal because z4-tc2 back below 110 veh/min (103
+    veh/min): z4-tc2 back to its normal plan
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:07:28Z event=command tool=set_signal_plan caller=brain executed=True device_id=z4-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:07:58Z event=command tool=set_signal_plan caller=brain executed=True device_id=z4-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:15:59Z event=event_resolved event_id=ev-001 type=rush_hour zone_id=zone-4
+    resolved_by=expired
+  ts=2026-10-17T12:16:40Z event=command tool=set_signal_plan caller=brain executed=True device_id=z4-tc1
+    target_state=normal
+  ts=2026-10-17T12:16:50Z event=command tool=set_signal_plan caller=brain executed=True device_id=z4-tc2
+    target_state=normal
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency       12 decision(s),   0 command(s),  0 refused
+  transportation   4 decision(s),   4 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): TR01-20261210-003847.jsonl
