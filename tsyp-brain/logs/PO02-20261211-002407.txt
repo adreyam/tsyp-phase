@@ -1,0 +1,50 @@
+PO02  A bin overflows (phase-1 mock city)
+================================================================================================================
+RESULT  PASS   4/4 checks passed   source: mock   simulated: 1200.0 s   zones: zone-3
+
+Phase-1 scenario brought back on the mock Twin's waste bins (zN-bn1/bn2): bin z3-bn1 fills fast (a market day)
+  while z3-bn2 stays around 35 %.
+
+EXPECTED
+  twin: z3-bn1 climbs past 90 %; emptied, it drops to 3 %.
+  brain: Pollution: z3-bn1 at 90 % or more and the other bin of zone-3 fine: empty_bin z3-bn1 only. No
+    garbage-truck round for one bin.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-3)
+  t=    30 s  TRIGGER    bin fill in zone-3 at z3-bn1 (intensity 2, for 1200 s)
+  t=   534 s  ASKS       emergency asks transportation: road status (zone-3)
+                       why: z3-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-3 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-3 below 50% of its normal flow
+  t=   534 s  WATCHING   [emergency] Emergency calls in zone-3: watching, no command
+                       why: 6 calls/min in zone-3 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-3 below 50% of its normal flow): no dispatch without camera evidence
+  t=   600 s  DECISION   [pollution] Bin z3-bn1 full: new alert situation
+                       why: z3-bn1 at 90 % (limit 90 %); the other bins of zone-3 are fine (z3-bn2 35 %): empty
+                         this bin, no truck round
+                       → z3-bn1 → empty                             Twin: done
+
+CHECKS (4/4 passed)
+  ✓  The Twin received empty bin z3-bn1 empty
+       seen: Twin received empty_bin z3-bn1 empty (executed True)
+  ✓  The Twin's journal shows event_resolved actuation:empty_bin
+       seen: {"ts": "2026-10-17T12:15:00Z", "event": "event_resolved", "event_id": "ev-001", "type": "bin_fill",
+         "zone_id": "zone-3", "resolved_by": "actuation:empty_bin"}
+  ✓  The Twin never received empty bin z3-bn2
+       seen: the Twin never received it
+  ✓  The Twin never received dispatch waste collection
+       seen: the Twin never received it
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  2 question(s) between axes, 1 situation(s) opened, 1 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:15:00Z event=event_resolved event_id=ev-001 type=bin_fill zone_id=zone-3
+    resolved_by=actuation:empty_bin
+  ts=2026-10-17T12:15:00Z event=command tool=empty_bin caller=brain executed=True device_id=z3-bn1
+    target_state=empty
+
+BY AXIS
+  pollution        1 decision(s),   1 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): PO02-20261211-002407.jsonl

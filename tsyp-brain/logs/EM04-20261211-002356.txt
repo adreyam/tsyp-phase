@@ -1,0 +1,165 @@
+EM04  Several fires at once, two fire crews (mock city)
+================================================================================================================
+RESULT  PASS   7/7 checks passed   source: mock   simulated: 1200.0 s   zones: zone-1, zone-5, zone-6
+
+Three fires start together: zone-6 (South Logistics Hub), zone-1 (Downtown Financial, dense) and zone-5
+  (Central University & Med, the hospital). The mock city has only 2 fire crews, each busy 240 s after a
+  dispatch.
+
+EXPECTED
+  twin: The three zones' AQI climbs (smoke). Each crew puts its fire out 180 s after it arrives and is free
+    again 240 s after the dispatch.
+  guardian: Every reading trusted.
+  brain: Pollution asks emergency for fire crews in each zone. Emergency gathers the requests for 60 s, ranks
+    them by risk (hospital zone +100, then zone density, then smoke) and sends the 2 crews to zone-5 and
+    zone-1. zone-6 waits, logged with its rank, and gets the first crew that comes back.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-1, zone-5, zone-6)
+  t=    60 s  TRIGGER    fire in zone-6 (intensity 1, for 1800 s)
+  t=    60 s  TRIGGER    fire in zone-1 (intensity 1, for 1800 s)
+  t=    60 s  TRIGGER    fire in zone-5 (intensity 1, for 1800 s)
+  t=    68 s  ASKS       emergency asks transportation: road status (zone-1)
+                       why: z1-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-1 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-1 below 50% of its normal flow
+                       asked 14 times in all, the last at t=854 s, same answer
+  t=    68 s  WATCHING   [emergency] Emergency calls in zone-1: watching, no command
+                       why: 6 calls/min in zone-1 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-1 below 50% of its normal flow): no dispatch without camera evidence
+  t=    80 s  ASKS       emergency asks transportation: road status (zone-5)
+                       why: z5-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-5 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-5 below 50% of its normal flow
+                       asked 15 times in all, the last at t=966 s, same answer
+  t=    80 s  WATCHING   [emergency] Emergency calls in zone-5: watching, no command
+                       why: 6 calls/min in zone-5 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-5 below 50% of its normal flow): no dispatch without camera evidence
+  t=    80 s  ASKS       emergency asks transportation: road status (zone-6)
+                       why: z6-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-6 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-6 below 50% of its normal flow
+                       asked 16 times in all, the last at t=1052 s, same answer
+  t=    80 s  WATCHING   [emergency] Emergency calls in zone-6: watching, no command
+                       why: 6 calls/min in zone-6 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-6 below 50% of its normal flow): no dispatch without camera evidence
+  t=   306 s  WATCHING   [pollution] Air quality in zone-1: watching, no command
+                       why: z1-aq1 AQI 101 (info -> watch; levels 100/150/200)
+  t=   320 s  WATCHING   [pollution] Air quality in zone-5: watching, no command
+                       why: z5-aq1 AQI 101 (info -> watch; levels 100/150/200)
+  t=   336 s  WATCHING   [pollution] Air quality in zone-6: watching, no command
+                       why: z6-aq1 AQI 101 (info -> watch; levels 100/150/200)
+  t=   600 s  ASKS       pollution asks emergency: dispatch unit (zone-1)
+                       why: z1-aq1 AQI 150 above 150 and still rising for 3 readings: smoke from a fire in
+                         zone-1
+                       answer: completed: Twin applied zone-1 fire
+  t=   600 s  UPDATE     Air quality in zone-1: now active, alert
+  t=   638 s  ASKS       pollution asks emergency: dispatch unit (zone-5)
+                       why: z5-aq1 AQI 150 above 150 and still rising for 3 readings: smoke from a fire in
+                         zone-5
+                       answer: completed: Twin applied zone-5 fire
+  t=   638 s  UPDATE     Air quality in zone-5: now active, alert
+  t=   660 s  ASKS       emergency asks transportation: green wave (zone-5)
+                       why: fire responders on their way to zone-5: keep its roads flowing
+                       answer: completed: Twin applied z5-tc1 green_wave
+  t=   660 s  ASKS       emergency asks transportation: green wave (zone-1)
+                       why: fire responders on their way to zone-1: keep its roads flowing
+                       answer: completed: Twin applied z1-tc1 green_wave
+  t=   660 s  DECISION   [emergency] Fire in zone-5: new critical situation
+                       why: pollution asks (A2A): z5-aq1 AQI 150 above 150 and still rising for 3 readings:
+                         smoke from a fire in zone-5; rank 1 of 2 (score 195: hospital zone (protected) +100,
+                         density 80, smoke AQI 152 +15)
+  t=   660 s  DECISION   [emergency] Fire in zone-1: new critical situation
+                       why: pollution asks (A2A): z1-aq1 AQI 150 above 150 and still rising for 3 readings:
+                         smoke from a fire in zone-1; rank 2 of 2 (score 106: density 90, smoke AQI 157 +16)
+                       → dispatch fire to zone-5                    Twin: done
+                       → dispatch fire to zone-1                    Twin: done
+  t=   660 s  DECISION   [transportation] Green wave in zone-5: new info situation
+                       why: emergency asks (A2A): fire responders on their way to zone-5: keep its roads flowing
+  t=   660 s  DECISION   [transportation] Green wave in zone-1: new info situation
+                       why: emergency asks (A2A): fire responders on their way to zone-1: keep its roads flowing
+                       → z5-tc1 → green wave                        Twin: done
+                       → z5-tc2 → green wave                        Twin: done
+                       → z1-tc1 → green wave                        Twin: done
+                       → z1-tc2 → green wave                        Twin: done
+  t=   690 s  ASKS       pollution asks emergency: dispatch unit (zone-6)
+                       why: z6-aq1 AQI 151 above 150 and still rising for 3 readings: smoke from a fire in
+                         zone-6
+                       answer: completed: Twin applied zone-6 fire
+  t=   690 s  UPDATE     Air quality in zone-6: now active, alert
+  t=   750 s  WATCHING   [emergency] Fire in zone-6 waiting for a crew: watching, no command
+                       why: rank 1 of 1 (score 45: density 30, smoke AQI 155 +15): no free fire crew (2 of 2
+                         busy or going to higher-ranked fires); the next free crew goes to the highest-ranked
+                         fire
+  t=   882 s  UPDATE     Air quality in zone-5: now active, watch
+  t=   888 s  UPDATE     Air quality in zone-1: now active, watch
+  t=   900 s  ASKS       emergency asks transportation: green wave (zone-6)
+                       why: fire responders on their way to zone-6: keep its roads flowing
+                       answer: completed: Twin applied z6-tc1 green_wave
+  t=   900 s  OVER       Fire in zone-6 waiting for a crew is over
+                       why: a fire crew is free: zone-6 now gets it (rank 1 of 1 (score 46: density 30, smoke
+                         AQI 162 +16))
+  t=   900 s  DECISION   [emergency] Fire in zone-6: new critical situation
+                       why: pollution asks (A2A): z6-aq1 AQI 151 above 150 and still rising for 3 readings:
+                         smoke from a fire in zone-6; rank 1 of 1 (score 46: density 30, smoke AQI 162 +16)
+                       → dispatch fire to zone-6                    Twin: done
+  t=   900 s  DECISION   [transportation] Green wave in zone-6: new info situation
+                       why: emergency asks (A2A): fire responders on their way to zone-6: keep its roads flowing
+                       → z6-tc1 → green wave                        Twin: done
+                       → z6-tc2 → green wave                        Twin: done
+  t=  1038 s  OVER       Air quality in zone-5 is over
+                       why: z5-aq1 AQI 99 (watch
+  t=  1044 s  OVER       Air quality in zone-1 is over
+                       why: z1-aq1 AQI 99 (watch
+  t=  1120 s  UPDATE     Air quality in zone-6: now active, watch
+
+CHECKS (7/7 passed)
+  ✓  The Twin received dispatch zone-5 fire
+       seen: Twin received dispatch zone-5 fire (executed True)
+  ✓  The Twin received dispatch zone-1 fire
+       seen: Twin received dispatch zone-1 fire (executed True)
+  ✓  The Twin received dispatch zone-6 fire
+       seen: Twin received dispatch zone-6 fire (executed True)
+  ✓  The Twin received dispatch zone-5 fire before dispatch zone-6 fire
+       seen: command #1 (tool dispatch zone zone-5 state fire) then #7 (tool dispatch zone zone-6 state fire)
+  ✓  The Twin received dispatch zone-1 fire before dispatch zone-6 fire
+       seen: command #2 (tool dispatch zone zone-1 state fire) then #7 (tool dispatch zone zone-6 state fire)
+  ✓  A situation was opened emergency fire_queued
+       seen: Opened [emergency] Fire in zone-6 waiting for a crew (alert)
+  ✓  The Twin never received dispatch fire
+       seen: the Twin never received it
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  5 question(s) between axes, 2 situation(s) opened, 2 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:16:00Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-5 dispatch_id=disp-000004
+  ts=2026-10-17T12:16:00Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-1 dispatch_id=disp-000005
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:18:59Z event=event_resolved event_id=ev-002 type=fire zone_id=zone-1
+    resolved_by=dispatch:disp-000005
+  ts=2026-10-17T12:18:59Z event=event_resolved event_id=ev-003 type=fire zone_id=zone-5
+    resolved_by=dispatch:disp-000004
+  ts=2026-10-17T12:20:00Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-6 dispatch_id=disp-000006
+  ts=2026-10-17T12:20:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z6-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:20:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z6-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:22:59Z event=event_resolved event_id=ev-001 type=fire zone_id=zone-6
+    resolved_by=dispatch:disp-000006
+
+BY AXIS
+  emergency        4 decision(s),   3 command(s),  0 refused
+  pollution        2 decision(s),   0 command(s),  0 refused
+  transportation   3 decision(s),   6 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): EM04-20261211-002356.jsonl

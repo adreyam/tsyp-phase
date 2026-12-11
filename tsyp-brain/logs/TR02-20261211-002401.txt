@@ -1,0 +1,99 @@
+TR02  Junction crash: reroute around it (mock city)
+================================================================================================================
+RESULT  PASS   7/7 checks passed   source: mock   simulated: 1500.0 s   zones: zone-1, zone-5
+
+A severe crash blocks the junction at camera z1-tc1 (zone-1, Downtown): its flow collapses and the zone's
+  emergency calls surge.
+
+EXPECTED
+  twin: z1-tc1 flow collapses; the accident is cleared 300 s after the medical dispatch.
+  brain: Emergency confirms the crash with the cameras (A2A road_status) and dispatches medical to zone-1.
+    Transportation reroutes: red_restriction on z1-tc1 (hold traffic back from the blocked junction), green
+    wave on z1-tc2 and on the nearest zone's cameras (zone-5) as a detour. Once the accident is over, every
+    camera goes back to normal.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-1, zone-5)
+  t=    60 s  TRIGGER    traffic accident in zone-1 at z1-tc1 (intensity 1, for 1800 s)
+  t=    68 s  ASKS       emergency asks transportation: road status (zone-1)
+                       why: z1-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-1 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-1 below 50% of its normal flow
+  t=    68 s  WATCHING   [emergency] Emergency calls in zone-1: watching, no command
+                       why: 6 calls/min in zone-1 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-1 below 50% of its normal flow): no dispatch without camera evidence
+  t=   128 s  ASKS       emergency asks transportation: road status (zone-1)
+                       why: z1-ec1 reports 11 emergency calls/min (threshold 6): is a camera of zone-1 showing a
+                         collapse of the traffic?
+                       answer: completed: z1-tc1 below 50% of normal flow
+  t=   128 s  ASKS       emergency asks transportation: green wave (zone-1)
+                       why: medical emergency responders on their way to zone-1: keep its roads flowing
+                       answer: completed: Twin applied z1-tc2 green_wave
+  t=   128 s  DECISION   [emergency] Accident in zone-1: new alert situation
+                       why: 11 emergency calls/min and the traffic collapsed at z1-tc1 14 veh/min (normal 29)
+                       → dispatch medical emergency to zone-1       Twin: done
+  t=   128 s  DECISION   [transportation] Green wave in zone-1: new info situation
+                       why: emergency asks (A2A): medical emergency responders on their way to zone-1: keep its
+                         roads flowing
+                       → z1-tc1 → red restriction                   Twin: done
+                       → z5-tc1 → green wave                        Twin: done
+                       → z5-tc2 → green wave                        Twin: done
+                       → z1-tc2 → green wave                        Twin: done
+  t=   474 s  ASKS       emergency asks transportation: end green wave (zone-1)
+                       why: accident in zone-1 cleared
+                       answer: completed: zone-1 signals back to normal
+  t=   474 s  OVER       Accident in zone-1 is over
+                       why: z1-ec1 back to 2 calls/min
+  t=   474 s  DECISION   [transportation] Green wave in zone-1
+                       why: emergency: accident in zone-1 cleared
+                       → z1-tc2 → normal                            Twin: done
+                       → z5-tc1 → normal                            Twin: done
+                       → z5-tc2 → normal                            Twin: done
+                       → z1-tc1 → normal                            Twin: done
+
+CHECKS (7/7 passed)
+  ✓  The Twin received dispatch zone-1 medical emergency
+       seen: Twin received dispatch zone-1 medical_emergency (executed True)
+  ✓  The Twin received set signal plan z1-tc1 red restriction
+       seen: Twin received set_signal_plan z1-tc1 red_restriction (executed True)
+  ✓  The Twin received set signal plan z1-tc2 green wave
+       seen: Twin received set_signal_plan z1-tc2 green_wave (executed True)
+  ✓  The Twin received set signal plan z5-tc1 green wave
+       seen: Twin received set_signal_plan z5-tc1 green_wave (executed True)
+  ✓  The Twin received set signal plan z5-tc2 green wave
+       seen: Twin received set_signal_plan z5-tc2 green_wave (executed True)
+  ✓  The Twin received set signal plan z1-tc1 red restriction before set signal plan z1-tc1 normal
+       seen: command #2 (tool set_signal_plan device z1-tc1 state red_restriction) then #9 (tool set_signal_plan
+         device z1-tc1 state normal)
+  ✓  The Twin received set signal plan z5-tc1 normal
+       seen: Twin received set_signal_plan z5-tc1 normal (executed True)
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  5 question(s) between axes, 3 situation(s) opened, 3 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:07:08Z event=command tool=dispatch caller=brain executed=True
+    incident_type=medical_emergency zone_id=zone-1 dispatch_id=disp-000002
+  ts=2026-10-17T12:07:08Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc1
+    target_state=red_restriction
+  ts=2026-10-17T12:07:08Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:07:08Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:07:08Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:12:07Z event=event_resolved event_id=ev-001 type=traffic_accident zone_id=zone-1
+    resolved_by=dispatch:disp-000002
+  ts=2026-10-17T12:12:54Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=normal
+  ts=2026-10-17T12:12:54Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc1
+    target_state=normal
+  ts=2026-10-17T12:12:54Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc2
+    target_state=normal
+  ts=2026-10-17T12:12:54Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc1
+    target_state=normal
+
+BY AXIS
+  emergency        2 decision(s),   1 command(s),  0 refused
+  transportation   2 decision(s),   8 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): TR02-20261211-002401.jsonl

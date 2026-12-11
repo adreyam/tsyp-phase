@@ -1,0 +1,74 @@
+T04  Zone fire: dispatch fire crews
+================================================================================================================
+RESULT  PASS   3/3 checks passed   source: mock   simulated: 1200.0 s   zones: zone-5
+
+A fire in zone-5 drives its AQI above 150 (Triplet C T4).
+
+EXPECTED
+  twin: z5-aq1 above 150; the fire resolves 180 s after a fire dispatch.
+  brain: Pollution sees AQI above 150 and rising and asks emergency (A2A dispatch_unit); emergency dispatches
+    fire to zone-5.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-5)
+  t=    60 s  TRIGGER    fire in zone-5 (intensity 2, for 1200 s)
+  t=    78 s  ASKS       emergency asks transportation: road status (zone-5)
+                       why: z5-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-5 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-5 below 50% of its normal flow
+                       asked 7 times in all, the last at t=438 s, same answer
+  t=    78 s  WATCHING   [emergency] Emergency calls in zone-5: watching, no command
+                       why: 6 calls/min in zone-5 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-5 below 50% of its normal flow): no dispatch without camera evidence
+  t=   206 s  WATCHING   [pollution] Air quality in zone-5: watching, no command
+                       why: z5-aq1 AQI 104 (info -> watch; levels 100/150/200)
+  t=   280 s  ASKS       pollution asks emergency: dispatch unit (zone-5)
+                       why: z5-aq1 AQI 154 above 150 and still rising for 3 readings: smoke from a fire in
+                         zone-5
+                       answer: completed: Twin applied zone-5 fire
+  t=   280 s  ASKS       emergency asks transportation: green wave (zone-5)
+                       why: fire responders on their way to zone-5: keep its roads flowing
+                       answer: completed: Twin applied z5-tc1 green_wave
+  t=   280 s  UPDATE     Air quality in zone-5: now active, alert
+  t=   280 s  DECISION   [emergency] Fire in zone-5: new critical situation
+                       why: pollution asks (A2A): z5-aq1 AQI 154 above 150 and still rising for 3 readings:
+                         smoke from a fire in zone-5
+                       → dispatch fire to zone-5                    Twin: done
+  t=   280 s  DECISION   [transportation] Green wave in zone-5: new info situation
+                       why: emergency asks (A2A): fire responders on their way to zone-5: keep its roads flowing
+                       → z5-tc1 → green wave                        Twin: done
+                       → z5-tc2 → green wave                        Twin: done
+  t=   372 s  UPDATE     Air quality in zone-5: now active, critical
+  t=   522 s  UPDATE     Air quality in zone-5: now active, alert
+  t=   628 s  UPDATE     Air quality in zone-5: now active, watch
+  t=   788 s  OVER       Air quality in zone-5 is over
+                       why: z5-aq1 AQI 99 (watch
+
+CHECKS (3/3 passed)
+  ✓  The Twin received dispatch zone-5 fire
+       seen: Twin received dispatch zone-5 fire (executed True)
+  ✓  A record (a2a) mentions 'pollution → emergency: dispatch_unit'
+       seen: A2A pollution → emergency: dispatch_unit (zone zone-5) because z5-aq1 AQI 154 above 150 and still
+         rising for 3 readings: smoke from a fire in zone-5
+  ✓  The Twin's journal shows event_resolved dispatch:
+       seen: {"ts": "2026-10-17T12:12:39Z", "event": "event_resolved", "event_id": "ev-001", "type": "fire",
+         "zone_id": "zone-5", "resolved_by": "dispatch:disp-000002"}
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  5 question(s) between axes, 3 situation(s) opened, 3 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:09:40Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-5 dispatch_id=disp-000002
+  ts=2026-10-17T12:09:40Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:09:40Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:12:39Z event=event_resolved event_id=ev-001 type=fire zone_id=zone-5
+    resolved_by=dispatch:disp-000002
+
+BY AXIS
+  emergency        1 decision(s),   1 command(s),  0 refused
+  pollution        1 decision(s),   0 command(s),  0 refused
+  transportation   1 decision(s),   2 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T04-20261211-002404.jsonl

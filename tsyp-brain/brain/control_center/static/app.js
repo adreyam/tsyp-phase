@@ -1512,9 +1512,9 @@
   }
   function gmMount(host) {
     const W = GM.W;
-    host.innerHTML = `<div class="gm-wrap"><svg class="grid-map" id="gm-svg" viewBox="0 0 ${W} ${W}" role="img" aria-label="Grid city map of the mock zones">
+    host.innerHTML = `<div id="gm-banner"></div><div class="gm-wrap"><svg class="grid-map" id="gm-svg" viewBox="0 0 ${W} ${W}" role="img" aria-label="Grid city map of the mock zones">
         <defs><marker id="gm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text)"/></marker></defs>
-        <g id="gm-static">${gmStatic()}</g><g id="gm-live"></g><g id="gm-units"></g></svg>
+        <g id="gm-static">${gmStatic()}</g><g id="gm-live"></g><g id="gm-units"></g><g id="gm-story-l"></g></svg>
       <div class="gm-zoom"><button type="button" data-gmz="in" aria-label="Zoom in">+</button><button type="button" data-gmz="out" aria-label="Zoom out">−</button><button type="button" data-gmz="reset" aria-label="Show the whole city">⤢</button></div></div>`;
     const svg = host.querySelector("svg");
     S.gm = S.gm || { x: 0, y: 0, w: W };
@@ -1543,6 +1543,124 @@
     const u = gmUnits(m);
     if (units._key !== u.key) { units.innerHTML = u.svg; units._key = u.key; }
   }
+
+  // ------------------------------------------------------------------ the running scenario on the map: its zones in
+  // focus (the rest dimmed), a numbered badge where each step of its story happened, and the story itself beside
+  // the map (same text as the .txt log, from /api/brain/story).
+  const STORY_KIND = { trigger: ["TRIGGER", "#f5b301"], situation: ["SITUATION", "var(--watch)"], hold: ["WATCHING", "var(--watch)"],
+    update: ["UPDATE", "var(--watch)"], closed: ["OVER", "var(--ok)"], decision: ["DECISION", null], conflict: ["CONFLICT", "var(--critical)"],
+    ask: ["ASKS", "#5aa9ff"], guardian: ["GUARDIAN", "#a77bf3"], system: ["SYSTEM", "var(--muted)"], error: ["ERROR", "var(--critical)"] };
+  const storyCol = ln => (STORY_KIND[ln.kind] || [])[1] || (CB_AXES[ln.axis] || {}).hue || "var(--focus)";
+  const storyOn = st => st && st.running && (st.running.state === "running" || st.running.state === "starting" || (st.lines || []).length);
+  function gmStoryPos(ln, pos) {
+    const dev = ln.device || ((ln.commands || [])[0] || {}).device;
+    if (dev && pos[dev]) return pos[dev];
+    if (ln.zone && GM_ZONES[ln.zone]) { const [cx, cy] = gmZoneCenter(ln.zone); return { x: cx, y: cy + 30 }; }
+    return null;
+  }
+  function gmStoryLayer(m, st) {
+    if (!storyOn(st) || !m || !m.zones) return "";
+    const run = st.running, focus = st.zones || [], live = run.state === "running" || run.state === "starting";
+    // device positions (same as the live layer)
+    const pos = {};
+    for (const z of ZONE_IDS) for (const d of ((m.zones[z] || {}).devices || [])) { const p = gmDevPos(z, String(d.id).split("-")[1]); if (p) pos[d.id] = p; }
+    let g = "";
+    if (focus.length) for (const z of ZONE_IDS) if (!focus.includes(z)) {
+      const [x, y, w, h] = gmZoneBox(z);
+      g += `<rect x="${x - 4}" y="${y - 4}" width="${w + 8}" height="${h + 8}" fill="var(--gm-dim)" pointer-events="none"/>`;
+    }
+    for (const z of focus) if (GM_ZONES[z]) {
+      const [x, y, w, h] = gmZoneBox(z);
+      g += `<rect x="${x - 2}" y="${y - 2}" width="${w + 4}" height="${h + 4}" rx="12" fill="none" stroke="#f5b301" stroke-width="3" class="gm-focus" pointer-events="none"/>`;
+    }
+    const lines = (st.lines || []).filter(ln => ln.kind !== "system");
+    const recent = lines.filter(x => x.kind !== "trigger").slice(-14);   // every trigger stays, plus the 14 latest steps
+    const seen = {}, keep = lines.filter(x => x.kind === "trigger" || recent.includes(x)), hi = S.gmHi, labels = [];
+    for (const ln of keep) { const p = gmStoryPos(ln, pos); if (p) { const k = Math.round(p.x) + ":" + Math.round(p.y); seen[k] = Math.min(4, (seen[k] || 0) + 1); } }
+    const total = { ...seen }; for (const k in seen) seen[k] = 0;
+    for (const ln of keep) {
+      const p = gmStoryPos(ln, pos); if (!p) continue;
+      const k = Math.round(p.x) + ":" + Math.round(p.y), i = seen[k] = (seen[k] || 0) + 1;
+      if (i > 4) continue;
+      const x = p.x + 16 + (i - 1) * 20, y = p.y - 20, col = storyCol(ln), on = hi === ln.n, last = ln === keep[keep.length - 1];
+      const label = ln.kind === "trigger" ? "⚡" : String(ln.n);
+      g += `<g class="gm-badge${on ? " on" : ""}${last && live ? " last" : ""}" data-n="${ln.n}"><title>${esc(ln.n + ". " + (STORY_KIND[ln.kind] || [ln.kind])[0] + ": " + ln.text)}</title>
+        ${on || (last && live) ? `<circle cx="${x}" cy="${y}" r="17" fill="none" stroke="${col}" stroke-width="3" class="gm-inc"/>` : ""}
+        <circle cx="${x}" cy="${y}" r="${on ? 13 : 11}" fill="${col}" stroke="#0b1119" stroke-width="2"/>
+        <text x="${x}" y="${y + 4}" text-anchor="middle" class="gm-badge-t">${label}</text></g>`;
+      if (ln.kind === "trigger" || on) {     // labels go on top, after the last badge of that spot
+        const t = (ln.kind === "trigger" ? "TRIGGER: " : "") + ln.text, w = Math.min(330, 16 + Math.min(t.length, 52) * 6.3);
+        let lx = p.x + 16 + (total[k] - 1) * 20 + 16;
+        if (lx + w > GM.W - 4) lx = p.x - 14 - w;                     // near the east edge: put it on the left
+        labels.push(`<g pointer-events="none"><rect x="${lx}" y="${y - 11}" width="${w}" height="22" rx="6" fill="var(--gm-label)" stroke="${col}"/>
+          <text x="${lx + 8}" y="${y + 4}" class="gm-sit-t">${esc(t.length > 52 ? t.slice(0, 50) + "…" : t)}</text></g>`);
+      }
+    }
+    return g + labels.join("");
+  }
+  function gmBanner(st) {
+    if (!storyOn(st)) return `<div class="gm-banner idle">No scenario on the map. Pick one beside the map, or in the Test Book below.</div>`;
+    const r = st.running, dur = Number(r.duration_s) || 1, t = Number(r.t) || 0, live = r.state === "running" || r.state === "starting";
+    const last = (st.lines || []).filter(x => x.kind !== "system").slice(-1)[0];
+    const res = r.result ? `<b class="gm-res ${r.result === "PASS" ? "ok" : "bad"}">${esc(r.result)}</b>` : "";
+    return `<div class="gm-banner"><div class="gm-banner-h"><span class="gm-live-dot ${live ? "on" : ""}"></span><b>${esc(r.id)}</b> ${esc(r.name || "")} ${res}
+        <span class="spacer"></span><span class="num">t = ${fmt(Math.min(t, dur))} s / ${fmt(dur)} s</span></div>
+      <div class="gm-prog"><i style="width:${Math.min(100, t / dur * 100).toFixed(1)}%"></i>${(st.steps || []).map(s => `<em style="left:${Math.min(100, (s.at || 0) / dur * 100).toFixed(1)}%" title="t=${s.at} s"></em>`).join("")}</div>
+      ${last ? `<div class="gm-banner-now"><span class="gm-k" style="background:${storyCol(last)}">${esc((STORY_KIND[last.kind] || [last.kind])[0])}</span> ${esc(last.text)}</div>` : ""}</div>`;
+  }
+  function gmStoryList(st) {
+    const sc = (S.cb.scen && S.cb.scen.scenarios) || [], groups = (S.cb.scen && S.cb.scen.groups) || [];
+    const pick = `<div class="gm-pick"><select id="gm-pick" aria-label="Scenario to play on the map">${groups.map(g => `<optgroup label="${esc(g.title || g.axis)}">${g.scenarios.map(id => {
+        const s = sc.find(x => x.id === id); return s ? `<option value="${esc(id)}"${S.gmPick === id ? " selected" : ""}>${esc(id)} ${esc(s.name)}</option>` : "";
+      }).join("")}</optgroup>`).join("")}</select><button class="btn primary" type="button" id="gm-play">▶ Play on the map</button></div>`;
+    if (!storyOn(st)) return pick + `<div class="feed-empty">The story of the scenario appears here as it plays: the trigger, what the Brain saw, what it asked the other axes, what it decided and the Twin's answer. Each step gets a number on the map.</div>`;
+    const r = st.running;
+    const items = (st.lines || []).map(ln => {
+      const [lab] = STORY_KIND[ln.kind] || [ln.kind.toUpperCase()], col = storyCol(ln);
+      const cmds = (ln.commands || []).map(c => `<li class="${c.twin === "done" ? "ok" : c.twin === "sent" ? "" : "bad"}">→ ${esc(c.text)} <span>${c.twin === "done" ? "✓ Twin done" : c.twin === "sent" ? "sent…" : "✗ " + esc(c.twin)}</span></li>`).join("");
+      return `<li class="gm-st${S.gmHi === ln.n ? " on" : ""}" data-n="${ln.n}">
+        <span class="gm-st-n" style="background:${col}">${ln.kind === "trigger" ? "⚡" : ln.n}</span>
+        <div><div class="gm-st-h"><time>t=${ln.t == null ? "–" : fmt(ln.t)} s</time><b style="color:${col}">${esc(lab)}</b>${ln.axis && ln.kind !== "ask" ? `<span class="faint">${esc(ln.axis)}</span>` : ""}</div>
+        <div class="gm-st-t">${esc(ln.text)}</div>
+        ${ln.why ? `<div class="gm-st-why">why: ${esc(ln.why)}</div>` : ""}${ln.rule ? `<div class="gm-st-why">rule: ${esc(ln.rule)}</div>` : ""}
+        ${ln.kind === "ask" ? `<div class="gm-st-why">answer: ${esc(ln.answer || "waiting…")}${ln.repeat ? ` · asked ${ln.repeat}×` : ""}</div>` : ""}
+        ${cmds ? `<ul class="gm-st-c">${cmds}</ul>` : ""}</div></li>`;
+    }).join("");
+    const bg = st.background || {}, nbg = Object.values(bg).reduce((a, b) => a + b, 0);
+    return pick + `<div class="gm-st-head"><b>Story of ${esc(r.id)}</b><span class="faint">zones ${esc((st.zones || []).join(", ") || "all")} · log logs/${esc((r.log || "").replace(".jsonl", ".txt"))}</span></div>
+      <ol class="gm-st-list" id="gm-st-list">${items || '<li class="feed-empty">Waiting for the first step…</li>'}</ol>
+      ${nbg ? `<div class="faint gm-st-bg">Elsewhere in the city: ${nbg} routine step(s) in other zones, left out of the story.</div>` : ""}`;
+  }
+  function gmStoryUpdate() {
+    const st = S.cb.story, b = $("gm-banner"), l = $("gm-story"); if (!b || !l) return;
+    const bh = gmBanner(st); if (b._html !== bh) { b.innerHTML = bh; b._html = bh; }
+    const lh = gmStoryList(st);
+    if (l._html !== lh) {
+      const list = $("gm-st-list"), atEnd = !list || list.scrollTop + list.clientHeight >= list.scrollHeight - 30;
+      const sel = $("gm-pick") ? $("gm-pick").value : null;
+      l.innerHTML = lh; l._html = lh;
+      if (sel && $("gm-pick")) $("gm-pick").value = sel;
+      const nl = $("gm-st-list"); if (nl && atEnd) nl.scrollTop = nl.scrollHeight;
+    }
+    const g = $("gm-story-l"); if (g) { const h = gmStoryLayer(S.cb.map, st); if (g._html !== h) { g.innerHTML = h; g._html = h; } }
+  }
+  document.addEventListener("click", async e => {
+    if (e.target.closest && e.target.closest("#gm-play")) {
+      const id = $("gm-pick").value; S.gmPick = id; S.gmHi = null;
+      const r = S.cb.story && S.cb.story.running;
+      if (r && (r.state === "running" || r.state === "starting")) {   // one scenario at a time: stop the one playing first
+        await postJSON("/api/scenarios/stop", {}).catch(() => {});
+        for (let i = 0; i < 20; i++) { const v = await getJSON("/api/brain").catch(() => null); if (!v || !v.running || !["running", "starting"].includes(v.running.state)) break; await new Promise(x => setTimeout(x, 500)); }
+      }
+      try { await postJSON(`/api/brain/scenarios/${id}/run`, {}); toast(`${id} is playing on the map`); }
+      catch (err) { toast(`${id} not started: ${err.message || err}`); }
+      return;
+    }
+    const it = e.target.closest && e.target.closest(".gm-st[data-n], .gm-badge[data-n]"); if (!it) return;
+    const n = Number(it.dataset.n); S.gmHi = S.gmHi === n ? null : n; gmStoryUpdate();
+    const li = document.querySelector(`.gm-st[data-n="${n}"]`); if (li && it.classList.contains("gm-badge")) li.scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("change", e => { if (e.target && e.target.id === "gm-pick") S.gmPick = e.target.value; });
 
   // one axis' scenarios, one after the other (the Brain plays one scenario at a time)
   async function runAxis(axis) {
@@ -1580,7 +1698,7 @@
     $("content").innerHTML = `
       <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>City map</h2><span class="faint">zones, devices, incidents and the Brain's commands of the last 30 s · hover anything for details</span><span class="spacer"></span><span class="zb-sum" id="mp-sum"></span></div>
         <div class="chips mp-tabs" id="mp-tabs"><button class="chip" type="button" data-mpv="grid" aria-pressed="true">Grid city</button><button class="chip" type="button" data-mpv="schematic" aria-pressed="false">Schematic</button></div>
-        <div id="gm-host"></div><div id="mp-map" hidden></div>
+        <div class="gm-layout" id="gm-layout"><div id="gm-host"></div><aside class="gm-story" id="gm-story"></aside></div><div id="mp-map" hidden></div>
         <div class="cb-legend"><span><i style="background:var(--ok)"></i>normal</span><span><i style="background:var(--watch)"></i>watch</span><span><i style="background:var(--alert)"></i>alert</span><span><i style="background:var(--critical)"></i>critical</span>
           <span><i style="background:var(--sunken);outline:1px solid var(--muted)"></i>contained / not used (crossed)</span><span><i style="background:transparent;outline:2px solid var(--critical)"></i>quarantined (Q)</span>
           <span><i style="background:var(--focus);border-radius:50%"></i>actuator not in its normal state</span><span><i style="background:var(--emergency)"></i>arrow: command sent · pill and ring: open incident</span>
@@ -1605,11 +1723,11 @@
   }
   function setMpView() {
     const v = S.mpView || "grid";
-    $("gm-host").hidden = v !== "grid"; $("mp-map").hidden = v !== "schematic";
+    $("gm-layout").hidden = v !== "grid"; $("mp-map").hidden = v !== "schematic";
     document.querySelectorAll("#mp-tabs [data-mpv]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mpv === v)));
   }
   function updateCity() {
-    gmUpdate(S.cb.map);
+    gmUpdate(S.cb.map); gmStoryUpdate();
     const mp = $("mp-map"), mh = cityMap(S.cb.map);
     if (mp && mp._html !== mh) { mp.innerHTML = mh; mp._html = mh; }
     if ($("mp-sum")) $("mp-sum").innerHTML = zbSummary(S.cb.map);
@@ -1645,6 +1763,7 @@
       }));
       if (tick % 3 === 0 || !S.cb.scen) jobs.push(getJSON("/api/brain/scenarios").then(v => { S.cb.scen = v; }));
       if (view === "city") jobs.push(getJSON("/api/brain/a2a").then(v => { S.cb.a2a = v; }));
+      if (view === "city") jobs.push(getJSON("/api/brain/story").then(v => { S.cb.story = v; }).catch(() => {}));
     }
     await Promise.allSettled(jobs);
     renderBadge(); renderTop();

@@ -1075,6 +1075,8 @@ def make_handler(app: App):
                     return self._send(200, app.brain.view())
                 if p == "/api/brain/map":
                     return self._send(200, app.brain.map or {})
+                if p == "/api/brain/story":
+                    return self._send(200, http_json("GET", app.brain.url + "/v1/scenario/story", timeout=4))
                 if p == "/api/brain/a2a":
                     return self._send(200, http_json("GET", app.brain.url + "/v1/a2a", timeout=4))
                 if p == "/api/brain/timeline":

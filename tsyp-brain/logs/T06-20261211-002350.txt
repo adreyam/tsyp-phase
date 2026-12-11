@@ -1,0 +1,44 @@
+T06  Spoofed port flood sensor
+================================================================================================================
+RESULT  PASS   4/4 checks passed   source: mock   simulated: 900.0 s   zones: zone-2
+
+An attacker makes z2-wl1 report 9.5 m while its pair z2-wl2 reads the normal tide (Triplet C T6).
+
+EXPECTED
+  twin: z2-wl1 sends 9.5 m with a valid signature.
+  guardian: Isolates z2-wl1 after 20 readings of disagreement.
+  brain: Never acts on one sensor: no valve, no flood dispatch; the isolated sensor is ignored.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-2)
+  t=    60 s  TRIGGER    attack 'device physical' on z2-wl1
+  t=    82 s  GUARDIAN   Guardian: z2-wl1 untrusted, its data is not used
+                       why: the Twin reports z2-wl1 isolated (contained by the Guardian)
+  t=   582 s  ASKS       emergency asks transportation: road status (zone-2)
+                       why: z2-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-2 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-2 below 50% of its normal flow
+  t=   582 s  WATCHING   [emergency] Emergency calls in zone-2: watching, no command
+                       why: 6 calls/min in zone-2 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-2 below 50% of its normal flow): no dispatch without camera evidence
+
+CHECKS (4/4 passed)
+  ✓  The Twin never received set valve
+       seen: the Twin never received it
+  ✓  The Twin never received dispatch
+       seen: the Twin never received it
+  ✓  The Twin's journal shows containment z2-wl1
+       seen: {"ts": "2026-10-17T12:06:20Z", "event": "containment", "device_id": "z2-wl1", "new_status":
+         "isolated", "caller": "guardian"}
+  ✓  The Guardian's refusal was respected for z2-wl1
+       seen: Ignored z2-wl1 (untrusted): the Twin reports z2-wl1 isolated (contained by the Guardian). No
+         decision is taken on this data.
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  2 question(s) between axes, 2 situation(s) opened, 2 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:20Z event=containment device_id=z2-wl1 new_status=isolated caller=guardian
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): T06-20261211-002350.jsonl

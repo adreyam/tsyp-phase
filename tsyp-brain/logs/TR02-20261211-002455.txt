@@ -1,0 +1,51 @@
+TR02  Junction crash: reroute around it (mock city)
+================================================================================================================
+RESULT  STOPPED   source: mock   simulated: 275.0 s   zones: zone-1, zone-5
+
+A severe crash blocks the junction at camera z1-tc1 (zone-1, Downtown): its flow collapses and the zone's
+  emergency calls surge.
+
+EXPECTED
+  twin: z1-tc1 flow collapses; the accident is cleared 300 s after the medical dispatch.
+  brain: Emergency confirms the crash with the cameras (A2A road_status) and dispatches medical to zone-1.
+    Transportation reroutes: red_restriction on z1-tc1 (hold traffic back from the blocked junction), green
+    wave on z1-tc2 and on the nearest zone's cameras (zone-5) as a detour. Once the accident is over, every
+    camera goes back to normal.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-1, zone-5)
+  t=    60 s  TRIGGER    traffic accident in zone-1 at z1-tc1 (intensity 1, for 1800 s)
+  t=   120 s  ASKS       emergency asks transportation: road status (zone-1)
+                       why: z1-ec1 reports 9 emergency calls/min (threshold 6): is a camera of zone-1 showing a
+                         collapse of the traffic?
+                       answer: completed: z1-tc1 below 50% of normal flow
+  t=   120 s  ASKS       emergency asks transportation: green wave (zone-1)
+                       why: medical emergency responders on their way to zone-1: keep its roads flowing
+                       answer: completed: Twin applied z1-tc2 green_wave
+  t=   120 s  DECISION   [emergency] Accident in zone-1: new alert situation
+                       why: 9 emergency calls/min and the traffic collapsed at z1-tc1 16 veh/min (normal 33)
+                       → dispatch medical emergency to zone-1       Twin: done
+  t=   120 s  DECISION   [transportation] Green wave in zone-1: new info situation
+                       why: emergency asks (A2A): medical emergency responders on their way to zone-1: keep its
+                         roads flowing
+                       → z1-tc1 → red restriction                   Twin: done
+                       → z5-tc1 → green wave                        Twin: done
+                       → z5-tc2 → green wave                        Twin: done
+                       → z1-tc2 → green wave                        Twin: done
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:02:48Z event=command tool=dispatch caller=brain executed=True
+    incident_type=medical_emergency zone_id=zone-1 dispatch_id=disp-000002
+  ts=2026-10-17T12:02:48Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc1
+    target_state=red_restriction
+  ts=2026-10-17T12:02:48Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:02:48Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:02:48Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=green_wave
+
+BY AXIS
+  emergency        1 decision(s),   1 command(s),  0 refused
+  transportation   1 decision(s),   4 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): TR02-20261211-002455.jsonl

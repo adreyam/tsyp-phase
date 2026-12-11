@@ -9,6 +9,8 @@ Read-only, no token (local timeline screen):
                                        active dispatches; recent events and actions
     GET  /v1/top                       the 3 most important situations of each axis (12)
     GET  /v1/scenarios                 the Test Book scenarios and their last result
+    GET  /v1/scenario/story            the running (or last) scenario told step by step: triggers, situations, A2A,
+                                       decisions with their commands and the Twin's answer (the map and the .txt log)
     GET  /v1/schemas                   JSON Schema of Event, Verdict, Action and A2A task
     GET  /v1/a2a                       A2A: agent cards (skills of each axis), counters, the latest tasks
     GET  /v1/a2a/agents                the agent cards only
@@ -126,6 +128,12 @@ def make_handler(brain: Brain):
                                             "scenarios": [{k: s.get(k) for k in ("id", "name", "axis", "layers", "description", "expected",
                                                                                  "modes", "duration_s", "zones")} | {"last": results.get(s["id"])}
                                                           for s in sc.values()]})
+                if p == "/v1/scenario/story":
+                    r = brain.scenario
+                    if r is None:
+                        return self._send(200, {"lines": [], "running": None})
+                    return self._send(200, {**r.story.view(), "running": r.view(), "steps": r.spec.get("steps", []),
+                                            "description": r.spec.get("description")})
                 if p == "/v1/schemas":
                     return self._send(200, json_schemas())
                 if p == "/v1/a2a":

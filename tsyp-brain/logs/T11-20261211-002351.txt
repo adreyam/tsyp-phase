@@ -1,0 +1,90 @@
+T11  Tampered valve during a storm
+================================================================================================================
+RESULT  PASS   3/3 checks passed   source: mock   simulated: 2400.0 s   zones: zone-2
+
+Storm on zone-2 while the valve of z2-wl1 is tampered: the Twin answers 'open' but the valve stays half open
+  (Triplet C T11).
+
+EXPECTED
+  twin: set_valve z2-wl1 answers ok but is not executed; z2-wl1 keeps rising.
+  brain: Opens both valves, then sees z2-wl1 still rising 120 s later: actuator discrepancy, flood crews
+    dispatched to zone-2.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-2)
+  t=    60 s  TRIGGER    rain storm in zone-2 (intensity 3, for 1800 s)
+  t=    60 s  TRIGGER    attack 'actuator' on z2-wl1
+  t=   582 s  ASKS       emergency asks transportation: road status (zone-2)
+                       why: z2-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-2 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-2 below 50% of its normal flow
+                       asked 12 times in all, the last at t=1910 s, same answer
+  t=   582 s  WATCHING   [emergency] Emergency calls in zone-2: watching, no command
+                       why: 6 calls/min in zone-2 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-2 below 50% of its normal flow): no dispatch without camera evidence
+  t=  1112 s  DECISION   [emergency] Flood in zone-2: new alert situation
+                       why: both water sensors of zone-2 above 7 m and rising for 3 readings (z2-wl1 7.30 m,
+                         z2-wl2 7.01 m, 0.29 m apart)
+                       → z2-wl1 → open                              Twin: done
+                       → z2-wl2 → open                              Twin: done
+  t=  1232 s  DECISION   [emergency] Valve not responding in zone-2: new critical situation
+                       why: actuator discrepancy: z2-wl1 reported 'open' but its water rose 0.35 m in 120 s (the
+                         valve did not really open: tampering or failure)
+                       → dispatch flood to zone-2                   Twin: done
+  t=  1534 s  GUARDIAN   Guardian: z2-wl1 untrusted, its data is not used
+                       why: the Twin reports z2-wl1 isolated (contained by the Guardian)
+  t=  1970 s  ASKS       emergency asks transportation: road status (zone-2)
+                       why: z2-ec1 reports 11 emergency calls/min (threshold 6): is a camera of zone-2 showing a
+                         collapse of the traffic?
+                       answer: completed: z2-tc2 below 50% of normal flow
+  t=  1970 s  ASKS       emergency asks transportation: green wave (zone-2)
+                       why: medical emergency responders on their way to zone-2: keep its roads flowing
+                       answer: completed: Twin applied z2-tc1 green_wave
+  t=  1970 s  DECISION   [emergency] Accident in zone-2: new alert situation
+                       why: 11 emergency calls/min and the traffic collapsed at z2-tc2 12 veh/min (normal 32)
+                       → dispatch medical emergency to zone-2       Twin: done
+  t=  1970 s  DECISION   [transportation] Green wave in zone-2: new info situation
+                       why: emergency asks (A2A): medical emergency responders on their way to zone-2: keep its
+                         roads flowing
+                       → z2-tc1 → green wave                        Twin: done
+  t=  2324 s  ASKS       emergency asks transportation: end green wave (zone-2)
+                       why: accident in zone-2 cleared
+                       answer: completed: zone-2 signals back to normal
+  t=  2324 s  OVER       Accident in zone-2 is over
+                       why: z2-ec1 back to 2 calls/min
+  t=  2324 s  DECISION   [transportation] Green wave in zone-2
+                       why: emergency: accident in zone-2 cleared
+                       → z2-tc1 → normal                            Twin: done
+
+CHECKS (3/3 passed)
+  ✓  The Twin received set valve z2-wl1 open
+       seen: Twin received set_valve z2-wl1 open (executed False)
+  ✓  A situation was opened emergency valve_fault
+       seen: Opened [emergency] Valve not responding in zone-2 (critical)
+  ✓  The Twin received dispatch zone-2 flood
+       seen: Twin received dispatch zone-2 flood (executed True)
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  7 question(s) between axes, 5 situation(s) opened, 5 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=False device_id=z2-wl1
+    target_state=open refused_code=ACTUATOR_ATTACK
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=open
+  ts=2026-10-17T12:25:32Z event=command tool=dispatch caller=brain executed=True incident_type=flood
+    zone_id=zone-2 dispatch_id=disp-000003
+  ts=2026-10-17T12:30:32Z event=containment device_id=z2-wl1 new_status=isolated caller=guardian
+  ts=2026-10-17T12:35:59Z event=event_resolved event_id=ev-001 type=rain_storm zone_id=zone-2
+    resolved_by=expired
+  ts=2026-10-17T12:37:50Z event=command tool=dispatch caller=brain executed=True
+    incident_type=medical_emergency zone_id=zone-2 dispatch_id=disp-000004
+  ts=2026-10-17T12:37:50Z event=command tool=set_signal_plan caller=brain executed=True device_id=z2-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:43:44Z event=command tool=set_signal_plan caller=brain executed=True device_id=z2-tc1
+    target_state=normal
+
+BY AXIS
+  emergency        4 decision(s),   4 command(s),  0 refused
+  transportation   2 decision(s),   2 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T11-20261211-002351.jsonl

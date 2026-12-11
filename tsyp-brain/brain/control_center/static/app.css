@@ -32,7 +32,7 @@
   --gm-park: #12301f; --gm-tree: #2f7a4b; --gm-path: #3c5a45; --gm-com: #142037; --gm-tower: #2a4a7a; --gm-tower-l: #4c74b0;
   --gm-ind: #2a2118; --gm-plant: #6b5236; --gm-tank: #9a7b52; --gm-ware: #1b2430; --gm-shed: #3c4a5c; --gm-shed-l: #5a6a80;
   --gm-water: #0d2a44; --gm-wave: #2f5f8f; --gm-label: rgba(8,12,18,.82); --gm-badge: #0f1722; --gm-badge-l: #4c74b0;
-  --gm-zone: #4a5d78; --gm-tag: #2b3a50; --gm-dev-l: #0b1119; --gm-district: rgba(200,215,235,.16);
+  --gm-dim: rgba(5,8,12,.55); --gm-zone: #4a5d78; --gm-tag: #2b3a50; --gm-dev-l: #0b1119; --gm-district: rgba(200,215,235,.16);
   --cb-ground: #0a1018; --cb-zone-a: #0e1621; --cb-zone-b: #0c131c; --cb-zone-line: #1c2a3d;
   --cb-block: #111c29; --cb-road: #17222f; --cb-lane: #223246; --cb-zl: #2b3d55;
 
@@ -73,7 +73,7 @@
   --gm-park: #cfe8d3; --gm-tree: #7fbf8f; --gm-path: #b7d3bd; --gm-com: #dde6f5; --gm-tower: #a9c0e6; --gm-tower-l: #7f9fd4;
   --gm-ind: #efe3d3; --gm-plant: #cfb28b; --gm-tank: #a98a5f; --gm-ware: #e3e8ee; --gm-shed: #b9c4d2; --gm-shed-l: #8c9bb0;
   --gm-water: #bcd8f0; --gm-wave: #86b3dc; --gm-label: rgba(20,28,40,.82); --gm-badge: #ffffff; --gm-badge-l: #7f9fd4;
-  --gm-zone: #8798b0; --gm-tag: #5b6b82; --gm-dev-l: #ffffff; --gm-district: rgba(40,55,80,.16);
+  --gm-dim: rgba(230,235,241,.6); --gm-zone: #8798b0; --gm-tag: #5b6b82; --gm-dev-l: #ffffff; --gm-district: rgba(40,55,80,.16);
   --cb-ground: #dfe6ee; --cb-zone-a: #e9eef4; --cb-zone-b: #e3e9f0; --cb-zone-line: #c9d3de;
   --cb-block: #f4f7fa; --cb-road: #c3ccd7; --cb-lane: #aab6c4; --cb-zl: #b3c0cf;
   --focus: #2a6fcb;
@@ -769,7 +769,7 @@ pre.result {
 
 /* grid city map */
 .mp-tabs { margin: 0 0 10px; }
-.gm-wrap { position: relative; border-radius: 10px; overflow: hidden; background: var(--gm-ground); max-width: 980px; margin: 0 auto; }
+.gm-wrap { position: relative; border-radius: 10px; overflow: hidden; background: var(--gm-ground); }
 .grid-map { width: 100%; height: auto; display: block; font-family: var(--f-text); touch-action: none; }
 .grid-map .gm-district { fill: var(--gm-district); font-weight: 800; letter-spacing: .12em; pointer-events: none; }
 .grid-map .gm-street { fill: #c9d4e2; font-size: 9px; font-weight: 700; letter-spacing: .14em; paint-order: stroke; stroke: var(--gm-road); stroke-width: 4px; }
@@ -798,3 +798,42 @@ pre.result {
 .gm-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
 .gm-zoom button { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: 18px; cursor: pointer; }
 .gm-zoom button:hover { background: var(--panel); }
+
+/* the scenario on the map: banner, numbered badges, story beside the map */
+.gm-layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 14px; align-items: start; }
+.gm-layout[hidden] { display: none; }
+@media (max-width: 1300px) { .gm-layout { grid-template-columns: 1fr; } }
+#gm-banner { margin-bottom: 10px; }
+.gm-banner { background: color-mix(in srgb, var(--raised) 92%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.gm-banner.idle { color: var(--muted); font-size: 13px; width: max-content; }
+.gm-banner-h { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.gm-banner-h .spacer { flex: 1; }
+.gm-res { padding: 1px 8px; border-radius: 9px; font-size: 11.5px; }
+.gm-res.ok { background: var(--ok); color: #0b1119; } .gm-res.bad { background: var(--critical); color: #fff; }
+.gm-live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.gm-live-dot.on { background: var(--critical); animation: gm-hot 1s ease-in-out infinite; }
+.gm-prog { position: relative; height: 6px; background: var(--sunken); border-radius: 3px; margin: 7px 0 6px; }
+.gm-prog i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--focus); border-radius: 3px; }
+.gm-prog em { position: absolute; top: -3px; width: 3px; height: 12px; background: #f5b301; border-radius: 1px; }
+.gm-banner-now { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-k { display: inline-block; font-size: 10.5px; font-weight: 700; color: #0b1119; padding: 1px 6px; border-radius: 4px; margin-right: 4px; }
+.grid-map .gm-badge { cursor: pointer; }
+.grid-map .gm-badge-t { fill: #0b1119; font-size: 11.5px; font-weight: 800; }
+.grid-map .gm-focus { stroke-dasharray: 10 6; animation: gm-dash 1.6s linear infinite; }
+.gm-story { background: var(--sunken); border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; max-height: min(980px, 86vh); }
+.gm-pick { display: flex; gap: 8px; margin-bottom: 10px; }
+.gm-pick select { flex: 1; min-width: 0; background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; }
+.gm-st-head { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; font-size: 13.5px; }
+.gm-st-head .faint { font-size: 11.5px; }
+.gm-st-list { list-style: none; margin: 0; padding: 0 4px 0 0; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.gm-st { display: grid; grid-template-columns: 24px 1fr; gap: 8px; padding: 7px 8px; background: var(--panel); border: 1px solid var(--line-soft); border-radius: 8px; cursor: pointer; font-size: 12.5px; }
+.gm-st:hover, .gm-st.on { border-color: var(--focus); }
+.gm-st-n { width: 22px; height: 22px; border-radius: 50%; color: #0b1119; font-weight: 800; font-size: 11px; display: grid; place-items: center; }
+.gm-st-h { display: flex; gap: 8px; align-items: baseline; font-size: 11px; letter-spacing: .04em; }
+.gm-st-h time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.gm-st-t { color: var(--text); font-weight: 600; margin-top: 2px; }
+.gm-st-why { color: var(--text-2); margin-top: 3px; }
+.gm-st-c { list-style: none; margin: 4px 0 0; padding: 0; }
+.gm-st-c li { color: var(--text); font-family: var(--f-mono, monospace); font-size: 11.5px; }
+.gm-st-c li span { color: var(--muted); } .gm-st-c li.ok span { color: var(--ok); } .gm-st-c li.bad span { color: var(--critical); }
+.gm-st-bg { margin-top: 8px; font-size: 11.5px; }
