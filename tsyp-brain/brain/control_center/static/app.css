@@ -870,3 +870,6 @@ pre.result {
 .cb-tl ol .k-ai > b { color: #c77dff; }
 .cb-ai-card > .faint { font-size: 12.5px; }
 .cb-cam { display: block; margin: 8px 0 4px; border-radius: 6px; max-width: 100%; height: auto; }
+.scen-why { font-weight: 500; color: var(--text); }
+.cb-book-col.best { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; align-items: start; margin-bottom: 10px; }
+.cb-book-col.best > h3, .cb-book-col.best > .scen-axis-run { grid-column: 1 / -1; }

@@ -125,7 +125,7 @@ def make_handler(brain: Brain):
                 if p == "/v1/scenarios":
                     sc = load_scenarios()
                     return self._send(200, {"running": brain.scenario.view() if brain.scenario else None,
-                                            "groups": [{"axis": g.get("axis"), "title": g.get("title"), "scenarios": g["scenarios"]}
+                                            "groups": [{"axis": g.get("axis"), "title": g.get("title"), "scenarios": g["scenarios"], "why": g.get("why") or {}}
                                                        for g in load_index()],
                                             "scenarios": [{k: s.get(k) for k in ("id", "name", "axis", "layers", "description", "expected",
                                                                                  "modes", "duration_s", "zones")} | {"last": results.get(s["id"])}

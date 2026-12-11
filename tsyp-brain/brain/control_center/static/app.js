@@ -919,7 +919,7 @@
     pollution: { name: "Pollution", hue: "var(--air)" },
     energy: { name: "Energy", hue: "var(--energy)" },
   };
-  const GROUP_HUE = { system: "var(--text-2)" };          // Test Book group that is not an axis
+  const GROUP_HUE = { system: "var(--text-2)", best: "#f5b301" };          // Test Book group that is not an axis
   const FEED_EXTRA = { emergency: { name: "Emergency", hue: "var(--emergency)" } };
   const FAM_AXIS = { water_level: "emergency", emergency_call: "emergency", traffic_camera: "transportation",
                      air_quality: "pollution", power_load: "energy", seismic: "emergency", waste_bin: "pollution" };
@@ -1143,12 +1143,12 @@
     const host = $("cb-scen"); if (!host) return;
     const sc = (S.cb.scen && S.cb.scen.scenarios) || [], run = S.cb.view?.running;
     const live = S.cb.view?.status?.source === "live";
-    const btn = s => {
+    const btn = (s, why) => {
       const mine = run && run.id === s.id, busy = mine && (run.state === "running" || run.state === "starting");
       const ok = (s.modes || ["mock"]).includes(live ? "live" : "mock");
       return `<button type="button" class="scen-btn ${busy ? "running" : ""}" data-cbscen="${esc(s.id)}" ${ok ? "" : "disabled"} title="${esc(s.description)}">
         <span class="scen-top"><span class="scen-id">${esc(s.id)}</span><span class="scen-title">${esc(s.name)}</span></span>
-        <span class="scen-watch">${esc((s.layers || []).join(" + "))}${(s.zones || []).length ? " · " + esc(s.zones.join(", ")) : ""}</span>
+        <span class="scen-watch">${why ? `<b class="scen-why">★ ${esc(why)}</b>` : esc((s.layers || []).join(" + ")) + ((s.zones || []).length ? " · " + esc(s.zones.join(", ")) : "")}</span>
         <span class="scen-foot"><span>${mine ? esc(run.state === "running" ? `Running, ${run.t} of ${run.duration_s} s` : `Last run: ${(run.result || run.state || "").toUpperCase()} · logs/${run.log}`) : (ok ? `${s.duration_s} s` : "mock source only")}</span>${ok && !busy ? '<span class="scen-go">Run</span>' : ""}</span></button>`;
     };
     const byId = Object.fromEntries(sc.map(s => [s.id, s]));
@@ -1159,8 +1159,8 @@
       if (q && q.axis === g.axis) return `<button type="button" class="scen-axis-run on" data-cbaxis-stop="1">Running ${q.done + 1} of ${q.ids.length} · stop the series</button>`;
       return `<button type="button" class="scen-axis-run" data-cbaxis="${esc(g.axis)}" ${n && !q ? "" : "disabled"}>▶ Run all ${n} in a row</button>`;
     };
-    const html = sc.length ? groups.map(g => `<div class="cb-book-col"><h3 style="--hue:${(CB_AXES[g.axis] || {}).hue || GROUP_HUE[g.axis] || "var(--muted)"}">${esc(g.title || g.axis)}</h3>${runAll(g)}
-        ${g.scenarios.filter(id => byId[id]).map(id => btn(byId[id])).join("")}</div>`).join("")
+    const html = sc.length ? groups.map(g => `<div class="cb-book-col${g.axis === "best" ? " best" : ""}"><h3 style="--hue:${(CB_AXES[g.axis] || {}).hue || GROUP_HUE[g.axis] || "var(--muted)"}">${esc(g.title || g.axis)}</h3>${runAll(g)}
+        ${g.scenarios.filter(id => byId[id]).map(id => btn(byId[id], (g.why || {})[id])).join("")}</div>`).join("")
       : `<div class="feed-empty">The City Brain is not reachable: start it with <code>python brain/run_brain.py</code>.</div>`;
     if (host._html !== html) { host.innerHTML = html; host._html = html; }
   }

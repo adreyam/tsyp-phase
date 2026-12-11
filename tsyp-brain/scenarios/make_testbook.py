@@ -93,10 +93,12 @@ def render() -> str:
             with open(os.path.join(SCEN, f"{sid}.json"), encoding="utf-8") as f:
                 specs.append(json.load(f))
         rows.append(f"| {g['title']} | " + " · ".join(f"{s['id']} {s['name']}" for s in specs) + " |")
+        why = g.get("why") or {}
         for s in specs:
             exp = s.get("expected", {})
             lines = [f"### {s['id']} · {s['name']}", "", "| | |", "|---|---|",
                      f"| Axis | {s.get('axis', '')} |",
+                     *([f"| Why in the demo set | {why[s['id']]} |"] if s["id"] in why else []),
                      f"| Layers | {', '.join(s.get('layers', []))} |",
                      f"| Runs on | {'mock and live Twin' if 'live' in s.get('modes', []) else 'mock only'} |",
                      f"| Zones | {', '.join(s.get('zones') or []) or 'whole city'} |",
