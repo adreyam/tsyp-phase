@@ -56,7 +56,7 @@ any of this: it is not part of the integration.
 
 | Group | Scenarios |
 |---|---|
-| Emergency | T02 Traffic accident: dispatch medical · T03 Port flood: open the valves · T06 Spoofed port flood sensor · T11 Tampered valve during a storm · EM03 Earthquake M6.5 (phase-1 mock city) · EM04 Several fires at once, two fire crews (mock city) |
+| Emergency | T02 Traffic accident: dispatch medical · T03 Port flood: open the valves · T06 Spoofed port flood sensor · T11 Tampered valve during a storm · EM03 Earthquake M6.5 (phase-1 mock city) · EM04 Several fires at once, two fire crews (mock city) · EM05 Fire seen on a street camera (YOLOv8) · EM06 Smoke on a street camera only: watch, no dispatch (YOLOv8) |
 | Transportation | T10 Link tampering on the cameras · TR01 Traffic jam at rush hour (phase-1 mock city) · TR02 Junction crash: reroute around it (mock city) |
 | Pollution | T04 Zone fire: dispatch fire crews · T07 Stuck air sensor · PO02 A bin overflows (phase-1 mock city) · PO03 Garbage truck round (phase-1 mock city) |
 | Energy | T05 Grid overload: shed before the blackout · T09 Compromised device key · EN01 Protect the hospital zone · EN02 Never cut a running flood pump |
@@ -154,6 +154,38 @@ any of this: it is not part of the integration.
 | Expected: Guardian | Every reading trusted. |
 | Expected: Brain | Pollution asks emergency for fire crews in each zone. Emergency gathers the requests for 60 s, ranks them by risk (hospital zone +100, then zone density, then smoke) and sends the 2 crews to zone-5 and zone-1. zone-6 waits, logged with its rank, and gets the first crew that comes back. |
 | Checks | `{"expect": "twin", "tool": "dispatch", "zone": "zone-5", "state": "fire"}`<br>`{"expect": "twin", "tool": "dispatch", "zone": "zone-1", "state": "fire"}`<br>`{"expect": "twin", "tool": "dispatch", "zone": "zone-6", "state": "fire"}`<br>`{"expect": "before", "first": {"tool": "dispatch", "zone": "zone-5", "state": "fire"}, "then": {"tool": "dispatch", "zone": "zone-6", "state": "fire"}}`<br>`{"expect": "before", "first": {"tool": "dispatch", "zone": "zone-1", "state": "fire"}, "then": {"tool": "dispatch", "zone": "zone-6", "state": "fire"}}`<br>`{"expect": "situation", "axis": "emergency", "kind": "fire_queued"}`<br>`{"expect": "no_twin", "tool": "dispatch", "state": "fire", "executed": false}` |
+
+### EM05 · Fire seen on a street camera (YOLOv8)
+
+| | |
+|---|---|
+| Axis | emergency |
+| Layers | Twin, City Brain |
+| Runs on | mock only |
+| Zones | zone-4 |
+| Duration | 600 simulated seconds |
+| Description | A fire starts in zone-4 (West Residential Hills). The zone's street camera z4-cam1 (Brain-only mock camera, real frames from the team's fire dataset) first shows smoke, then flames. The Brain's YOLOv8 fire/smoke model (the emergency engine's best.pt) watches it. |
+| Steps | t=60s `camera_scene` {"zone_id": "zone-4", "scene": "smoke"}; t=60s `inject_event` {"type": "fire", "zone_id": "zone-4", "intensity": 1.0, "duration_s": 1800}; t=140s `camera_scene` {"zone_id": "zone-4", "scene": "fire"} |
+| Expected: Twin | A fire in zone-4: its AQI climbs slowly with the smoke. |
+| Expected: Guardian | Every reading trusted. |
+| Expected: Brain | YOLOv8 sees smoke first: a watched situation, no dispatch. Then it sees flames on two scans in a row: fire situation, dispatch(fire, zone-4) before the air sensors are sure, a green wave for the crew (A2A) and an A* route from the nearest fire station. |
+| Checks | `{"expect": "situation", "axis": "emergency", "kind": "camera_smoke"}`<br>`{"expect": "record", "kind": "decision", "contains": "sees fire on z4-cam1"}`<br>`{"expect": "twin", "tool": "dispatch", "zone": "zone-4", "state": "fire"}`<br>`{"expect": "record", "kind": "route", "contains": "fire crew to zone-4"}` |
+
+### EM06 · Smoke on a street camera only: watch, no dispatch (YOLOv8)
+
+| | |
+|---|---|
+| Axis | emergency |
+| Layers | City Brain |
+| Runs on | mock only |
+| Zones | zone-3 |
+| Duration | 480 simulated seconds |
+| Description | The street camera of zone-3 (North Industrial Park, z3-cam1, Brain-only mock camera) shows smoke for five minutes (a smoke machine, a steam vent) but no flame, and no air sensor of the zone rises. Then the street is clear again. |
+| Steps | t=60s `camera_scene` {"zone_id": "zone-3", "scene": "smoke"}; t=360s `camera_scene` {"zone_id": "zone-3", "scene": "clear"} |
+| Expected: Twin | Nothing happens in the city: no fire event, normal AQI. |
+| Expected: Guardian | Every reading trusted. |
+| Expected: Brain | YOLOv8 sees smoke but no flame on two scans in a row: a watched situation 'Smoke on camera in zone-3', no dispatch on smoke alone. It closes once the camera is clear on two scans. |
+| Checks | `{"expect": "situation", "axis": "emergency", "kind": "camera_smoke"}`<br>`{"expect": "record", "kind": "decision", "contains": "no dispatch on smoke alone"}`<br>`{"expect": "record", "kind": "situation", "contains": "Closed [emergency] Smoke on camera in zone-3"}`<br>`{"expect": "no_twin", "tool": "dispatch", "zone": "zone-3"}` |
 
 ### T10 · Link tampering on the cameras
 

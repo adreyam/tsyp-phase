@@ -116,6 +116,7 @@ def make_handler(brain: Brain):
                                                 "quarantined": brain.guardian.status().get("quarantined", {}),
                                                 "blocked": dict(brain.orch.city.blocked), "situations": sits,
                                                 "routes": dict(brain.orch.routes),
+                                                "vision": brain.orch.vision.status() if brain.orch.vision is not None else None,
                                                 "scenario": brain.scenario.view() if brain.scenario else None})
                 if p == "/v1/top":
                     return self._send(200, {"rule": "per axis: unresolved first (active, contained, blocked), then severity "

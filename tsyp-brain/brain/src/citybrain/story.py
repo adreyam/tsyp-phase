@@ -56,6 +56,10 @@ def step_text(step: dict) -> str:
         return f"the Guardian marks {step.get('device')} {step.get('status')}: {step.get('reason', '')}".rstrip(": ")
     if do == "guardian_down":
         return "the Guardian stops answering" if step.get("value", True) else "the Guardian answers again"
+    if do == "camera_scene":
+        sc = step.get("scene")
+        return (f"the street camera of {step.get('zone_id')} (z{str(step.get('zone_id', '?'))[-1]}-cam1) shows "
+                + {"fire": "flames", "smoke": "smoke", "clear": "a clear street again"}.get(sc, sc))
     if do == "cut_link":
         return f"the Brain's link to the Twin is cut for {step.get('seconds', 10)} s"
     if do == "actuator_fault":
@@ -159,7 +163,7 @@ class StoryBuilder:
                 if line is not None and step.get("at") is not None:
                     line["t"] = float(step["at"])
                 return
-            if s.startswith("Scenario ") or ": inject_" in s or ": clear" in s:
+            if s.startswith("Scenario ") or ": inject_" in s or ": clear" in s or ": camera_scene" in s:
                 return
             self._add("system", s, None, None)
             return

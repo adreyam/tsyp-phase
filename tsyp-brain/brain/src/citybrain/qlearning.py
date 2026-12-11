@@ -11,7 +11,9 @@ One learner per camera junction:
             +0.2 under it, minus 0.2 for a plan change (drivers pay for each switch), minus 0.15 per reading on
             green_wave and 0.05 on adaptive (the side streets wait longer)
 
-Before the first reading it is pre-trained, as the engine trains in SUMO before it is deployed, but on a small
+Before the first reading it starts from the Q-table trained in SUMO (brain/tools/train_signals_sumo.py: the
+transportation engine's SUMO intersection, 400 episodes, saved in brain/mocks/qlearning_sumo.json). Without that file
+it is pre-trained on a small
 queue model of the Twin's own rule (pretrain(): a demand peak arrives, the camera flow follows it; green_wave lets
 about 15 % more vehicles through, adaptive about 8 %), with epsilon-greedy exploration (the engine's EpsilonGreedy:
 epsilon 1.0 decaying to 0.05). Then it learns from what really happens on the Twin (off-policy, like Q-learning: the action is the plan that was in
@@ -21,8 +23,12 @@ log, so one can see whether it agrees with the rules. It explores nothing on the
 """
 from __future__ import annotations
 
+import json
 import random
+from pathlib import Path
 from typing import Dict, Optional, Tuple
+
+SUMO_TABLE = Path(__file__).resolve().parents[2] / "mocks" / "qlearning_sumo.json"
 
 ACTIONS = ("normal", "green_wave", "adaptive")
 SIDE_COST = {"green_wave": 0.15, "adaptive": 0.05}     # the side streets wait longer on a green wave
@@ -45,6 +51,7 @@ class JunctionLearner:
         self.updates = 0
         self.reward_sum = 0.0
         self.pretrained = 0
+        self.source = "none"
 
     def _row(self, s) -> list:
         return self.q.setdefault(s, [0.0] * len(ACTIONS))
@@ -85,9 +92,23 @@ class JunctionLearner:
         vals = {p: v for p, v in vals.items() if seen[ACTIONS.index(p)] >= 3}
         known = bool(vals)
         best = max(vals, key=vals.get) if known else None
-        return {"best": best, "q": vals, "visits": dict(zip(ACTIONS, seen)), "pretrained_episodes": self.pretrained, "state": [band(flow), trend, plan], "updates": self.updates,
+        return {"best": best, "q": vals, "visits": dict(zip(ACTIONS, seen)), "pretrained_episodes": self.pretrained, "trained_in": self.source, "state": [band(flow), trend, plan], "updates": self.updates,
                 "avg_reward": round(self.reward_sum / self.updates, 3) if self.updates else None}
 
+
+    def load_table(self, path: Path = SUMO_TABLE) -> bool:
+        """Start from the Q-table trained in SUMO. False if the file is missing or unreadable."""
+        try:
+            d = json.loads(Path(path).read_text())
+            for k, v in d["states"].items():
+                st = tuple(k.split("|"))
+                self.q[st] = [float(x) for x in v["q"]]
+                self.n[st] = [int(x) for x in v.get("n", [0] * len(ACTIONS))]
+            self.pretrained, self.source = int(d.get("episodes", 0)), "SUMO"
+            self.sumo_eval = (d.get("evaluation") or {}).get("mean_halted_main_road")
+            return True
+        except (OSError, ValueError, KeyError):
+            return False
 
     def pretrain(self, episodes: int = 800, steps: int = 60, seed: int = 14) -> None:
         """Train on a queue model of the Twin before any real reading (see the module docstring)."""
@@ -112,19 +133,23 @@ class JunctionLearner:
                 flow = flow + 0.35 * (demand * through[plan] - flow) + rnd.gauss(0, 3)
             self.pretrained += 1
         self.prev, self.alpha = None, alpha
+        self.source = "queue model"
+        self.updates, self.reward_sum = 0, 0.0           # from here on: what it learns on the city
 
 
 class SignalLearner:
     """The learners of all junctions (one transportation agent owns it)."""
 
-    def __init__(self, clear_flow: float = 110.0):
+    def __init__(self, clear_flow: float = 110.0, source: str = "sumo"):
         self.clear = clear_flow
+        self.source = source                   # "sumo": the SUMO-trained table if present; "model": the queue model
         self.j: Dict[str, JunctionLearner] = {}
 
     def _get(self, dev: str) -> JunctionLearner:
         if dev not in self.j:
             jl = JunctionLearner(clear_flow=self.clear)
-            jl.pretrain()
+            if self.source != "sumo" or not jl.load_table():
+                jl.pretrain()
             self.j[dev] = jl
         return self.j[dev]
 
@@ -141,6 +166,6 @@ class SignalLearner:
         if a["best"] is None:
             return f"Q-learning: not enough experience at {dev} in this traffic yet ({a['updates']} updates)"
         q = ", ".join(f"{p} {v:+.2f}" for p, v in a["q"].items())
-        live = a["updates"] - a["pretrained_episodes"] * 59
-        return (f"Q-learning suggests {a['best']} at {dev} (Q: {q}; pre-trained {a['pretrained_episodes']} episodes, "
-                f"{max(0, live)} real readings learnt)")
+        live = self.j[dev].updates
+        return (f"Q-learning suggests {a['best']} at {dev} (Q: {q}; trained {a['pretrained_episodes']} episodes in "
+                f"{a['trained_in']}, then {live} readings learnt here)")

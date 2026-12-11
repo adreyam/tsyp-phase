@@ -55,6 +55,12 @@ class Brain:
             self.orch.router = CityRouter()
         except Exception as e:                  # the pollution engine's A* is missing: units are shown without a route
             self.audit.write("error", None, "routing", f"A* routing off: {type(e).__name__}: {e}", severity="watch")
+        if self.cfg.vision.enabled:
+            from .vision import CameraVision
+            self.orch.vision = CameraVision(conf=self.cfg.vision.conf)
+            self.orch.city.vision = self.orch.vision
+            if not self.orch.vision.on:
+                self.audit.write("system", None, "vision", f"Camera vision off: {self.orch.vision.error}", severity="watch")
         if self.cfg.ai.enabled:
             from .ai import AIAdvisor
             self.orch.ai = AIAdvisor(self.cfg)
@@ -145,5 +151,6 @@ class Brain:
                 "kafka": {"decisions": self.decisions.status()} if self.decisions else None,
                 "engines": self.orch.advisors.status() if self.orch.advisors is not None else None,
                 "ai": self.orch.ai.status() if self.orch.ai is not None else None,
+                "vision": self.orch.vision.status() if self.orch.vision is not None else None,
                 "stats": self.orch.stats, "a2a": dict(self.orch.a2a.stats, open=len(self.orch.a2a.open_tasks())),
                 "log_file": str(self.audit.path)}

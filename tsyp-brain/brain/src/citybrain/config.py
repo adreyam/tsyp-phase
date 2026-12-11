@@ -114,6 +114,12 @@ class AICfg(_C):
     may_raise_severity: bool = True              # the AI may raise a situation's severity, never lower it
 
 
+class VisionCfg(_C):
+    """Mock street cameras (Brain-only) watched by the emergency engine's YOLOv8 fire/smoke model (citybrain/vision.py)."""
+    enabled: bool = True
+    conf: float = Field(default=0.25, ge=0, le=1)    # detections kept from this confidence (decisions use the agent's thresholds)
+
+
 class FallbackCfg(_C):
     auto_switch_to_mock: bool = False
     after_s: float = Field(default=20, gt=0)
@@ -159,6 +165,7 @@ class Config(_C):
     kafka: KafkaCfg = KafkaCfg()
     engines: EnginesCfg = EnginesCfg()
     ai: AICfg = AICfg()
+    vision: VisionCfg = VisionCfg()
     fallback: FallbackCfg = FallbackCfg()
     policy: PolicyCfg = PolicyCfg()
     mock: MockCfg = MockCfg()

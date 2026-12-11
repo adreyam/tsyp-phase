@@ -22,6 +22,8 @@ Steps ({"at": sim seconds, "do": ...}):
     guardian_down  {"value": true|false}            the mock Guardian stops / resumes answering
     cut_link       {"seconds": n}                   the Brain's link to the Twin is cut for n sim seconds (both sources)
     actuator_fault {"value": true|false}            every command fails on the Brain's actuator channel (both sources)
+    camera_scene   {"zone_id", "scene": clear|smoke|fire}   Brain-only mock street camera zN-cam1 shows that scene (frames
+                                                    from brain/mocks/cctv/), watched by the YOLOv8 model (citybrain/vision.py)
 Any step and any check may carry "modes": ["mock"] or ["live"].
 
 "city": "phase1" (mock only) turns on the phase-1 extension for the run: seismic stations zN-ss1, waste bins
@@ -273,6 +275,14 @@ class ScenarioRunner:
             b.source.link_cut_passes = max(1, int(round(float(s.get("seconds", 10)) / step)))
         elif do == "actuator_fault":
             b.source.actuator_fault = bool(s.get("value", True))
+        elif do == "camera_scene":
+            vis = b.orch.vision
+            if vis is None or not vis.on:
+                self._log(f"camera_scene skipped: camera vision is off ({getattr(vis, 'error', 'disabled')})", "alert")
+                return
+            now = b.orch.city.now.timestamp() if b.orch.city.now else 0.0
+            vis.set_scene(s["zone_id"], s["scene"], now)
+            self._log(f"camera_scene {json.dumps(args)}")
 
     def _phase1(self, on: bool) -> None:
         """The phase-1 extension (mock Twin only): devices, events and tools the Triplet C Twin does not have."""

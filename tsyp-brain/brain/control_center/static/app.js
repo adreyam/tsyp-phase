@@ -1724,7 +1724,7 @@
         <defs><radialGradient id="fx-glow"><stop offset="0" stop-color="#ff8a00" stop-opacity=".75"/><stop offset="1" stop-color="#ff3b00" stop-opacity="0"/></radialGradient>
           ${ZONE_IDS.map(z => { const [x, y, w, h] = gmZoneBox(z); return `<clipPath id="fx-clip-${z}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath>`; }).join("")}
           <marker id="gm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text)"/></marker></defs>
-        <g id="gm-static">${gmStatic()}</g><g id="gm-traffic"></g><g id="gm-fx"></g><g id="gm-live"></g><g id="gm-units"></g><g id="gm-story-l"></g></svg>
+        <g id="gm-static">${gmStatic()}</g><g id="gm-traffic"></g><g id="gm-fx"></g><g id="gm-live"></g><g id="gm-units"></g><g id="gm-vision"></g><g id="gm-story-l"></g></svg>
       <div class="gm-zoom"><button type="button" data-gmz="in" aria-label="Zoom in">+</button><button type="button" data-gmz="out" aria-label="Zoom out">−</button><button type="button" data-gmz="reset" aria-label="Show the whole city">⤢</button><button type="button" data-gmz="follow" aria-label="Follow the scenario" title="Follow the scenario: zoom on its zones while it plays" aria-pressed="true">◎</button></div></div>`;
     const svg = host.querySelector("svg");
     S.gm = S.gm || { x: 0, y: 0, w: W };
@@ -1775,6 +1775,29 @@
     if (fh && fh._key !== fx.key) { fh.innerHTML = fx.svg; fh._key = fx.key; }
     const tr = gmTraffic(m, S.cb.story), th = $("gm-traffic");
     if (th && th._key !== tr.key) { th.innerHTML = tr.svg; th._key = tr.key; }
+    const vh = $("gm-vision"), vs = gmVision(m);
+    if (vh && vh._html !== vs) { vh.innerHTML = vs; vh._html = vs; }
+  }
+  // what the YOLOv8 model sees on the zones' mock street cameras: the frame, its boxes and the verdict, in the zone
+  function camFrame(r, w, boxes = true) {
+    const [iw, ih] = r.size || [640, 640], k = w / iw, h = Math.round(ih * k);
+    const col = r.fire ? "#ff453a" : "#c9cdd3";
+    const bx = boxes ? (r.detections || []).map(d => { const [x1, y1, x2, y2] = d.box; return `<rect x="${x1 * k}" y="${y1 * k}" width="${(x2 - x1) * k}" height="${(y2 - y1) * k}" fill="none" stroke="${d.label === "Fire" ? "#ff453a" : "#e8e8e8"}" stroke-width="2"/>
+      <rect x="${x1 * k}" y="${y1 * k}" width="${Math.max(50, (d.label.length + 5) * 6.4)}" height="14" fill="${d.label === "Fire" ? "#ff453a" : "#e8e8e8"}"/><text x="${x1 * k + 3}" y="${y1 * k + 11}" font-size="10.5" font-weight="700" fill="#111">${esc(d.label)} ${d.conf.toFixed(2)}</text>`; }).join("") : "";
+    return { h, col, svg: `<image href="/cctv/${esc(r.scene)}/${esc(r.frame)}" width="${w}" height="${h}" preserveAspectRatio="none"/>${bx}` };
+  }
+  function gmVision(m) {
+    const v = m && m.vision; if (!v || !v.last) return "";
+    return Object.entries(v.last).map(([z, r]) => {
+      if (!GM_ZONES[z]) return "";
+      const [x, y, w] = gmZoneBox(z), W = 168, f = camFrame(r, W), px = x + w - W - 10, py = y + 26;
+      const what = r.fire ? `FIRE ${r.fire.toFixed(2)}` : `smoke ${r.smoke.toFixed(2)}`;
+      return `<g class="gm-cam"><title>${esc(r.camera)}: ${esc(r.model)} sees ${esc(what)} (frame ${esc(r.frame)})</title>
+        <rect x="${px - 3}" y="${py - 3}" width="${W + 6}" height="${f.h + 26}" rx="5" fill="#0b1118" stroke="${f.col}" stroke-width="2.5"/>
+        <g transform="translate(${px} ${py})">${f.svg}</g>
+        <circle cx="${px + 8}" cy="${py + f.h + 11}" r="4" fill="#ff453a" class="gm-siren"/>
+        <text x="${px + 16}" y="${py + f.h + 15}" font-size="11" font-weight="700" fill="${f.col}">${esc(r.camera)} · YOLO ${esc(what)}</text></g>`;
+    }).join("");
   }
 
   // ------------------------------------------------------------------ the running scenario on the map: its zones in
@@ -2010,7 +2033,11 @@
       ${card("Engines inside the Brain", "the axis engines' own algorithms, fed with trusted readings", `<ul class="cb-ai-list">${ec || '<li class="faint">engines off</li>'}</ul>`, !!ec)}
       ${card("A* routes (pollution engine)", "units take the fastest open streets, around closed junctions and flooded streets",
         `<ul class="cb-ai-list">${routes.map(r => `<li><b>${esc(r.unit)}</b> → ${esc(r.zone)}: ${r.ok ? `from ${esc(r.station)}, ${r.length_m} m, ~${Math.round(r.cost_s)} s, explored ${r.expanded}${r.avoided && r.avoided.length ? `<span class="faint"> · around ${esc(r.avoided.join(", "))}</span>` : ""}` : esc(r.reason)}</li>`).join("") || '<li class="faint">no unit sent yet</li>'}</ul>`)}
-      ${card("Q-learning (transport engine)", "one learner per junction, pre-trained, learns from every camera reading",
+      ${(() => { const vis = (m.vision || {}), last = Object.values(vis.last || {}).sort((a, b) => (b.t || 0) - (a.t || 0))[0];
+        return card("YOLOv8 fire & smoke (emergency engine)", vis.on ? `${esc(vis.model)} · mock street cameras zN-cam1 · ${vis.inferences} frames inferred` : `off: ${esc(vis.error || "disabled")}`,
+          last ? (() => { const f = camFrame(last, 300); return `<svg class="cb-cam" viewBox="0 0 300 ${f.h}" width="300" height="${f.h}">${f.svg}</svg><div class="faint">${esc(last.camera)} (${esc(last.zone)}), frame ${esc(last.frame)}: ${(last.detections || []).map(d => esc(d.label + " " + d.conf.toFixed(2))).join(", ") || "nothing"}</div>`; })()
+            : '<ul class="cb-ai-list"><li class="faint">every camera clear: play EM05 or EM06 to put smoke or fire in front of one</li></ul>', !!vis.on); })()}
+      ${card("Q-learning (transport engine)", "one learner per junction, trained in SUMO (the engine's intersection), then learns from every camera reading",
         `<ul class="cb-ai-list">${lastQ ? `<li><time>${hms(lastQ.ts)}</time>${esc(tlHuman((lastQ.summary.match(/Q-learning[^;]*\)/) || [lastQ.summary])[0]))}</li>` : '<li class="faint">advice appears with the next traffic jam</li>'}</ul>`)}
     </div>`;
     if (host._html !== html) { host.innerHTML = html; host._html = html; }

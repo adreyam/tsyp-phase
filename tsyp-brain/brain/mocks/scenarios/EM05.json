@@ -1,0 +1,26 @@
+{
+  "id": "EM05",
+  "name": "Fire seen on a street camera (YOLOv8)",
+  "axis": "emergency",
+  "layers": ["Twin", "City Brain"],
+  "description": "A fire starts in zone-4 (West Residential Hills). The zone's street camera z4-cam1 (Brain-only mock camera, real frames from the team's fire dataset) first shows smoke, then flames. The Brain's YOLOv8 fire/smoke model (the emergency engine's best.pt) watches it.",
+  "expected": {
+    "twin": "A fire in zone-4: its AQI climbs slowly with the smoke.",
+    "guardian": "Every reading trusted.",
+    "brain": "YOLOv8 sees smoke first: a watched situation, no dispatch. Then it sees flames on two scans in a row: fire situation, dispatch(fire, zone-4) before the air sensors are sure, a green wave for the crew (A2A) and an A* route from the nearest fire station."
+  },
+  "duration_s": 600,
+  "modes": ["mock"],
+  "zones": ["zone-4"],
+  "steps": [
+    {"at": 60, "do": "camera_scene", "zone_id": "zone-4", "scene": "smoke"},
+    {"at": 60, "do": "inject_event", "type": "fire", "zone_id": "zone-4", "intensity": 1.0, "duration_s": 1800},
+    {"at": 140, "do": "camera_scene", "zone_id": "zone-4", "scene": "fire"}
+  ],
+  "checks": [
+    {"expect": "situation", "axis": "emergency", "kind": "camera_smoke"},
+    {"expect": "record", "kind": "decision", "contains": "sees fire on z4-cam1"},
+    {"expect": "twin", "tool": "dispatch", "zone": "zone-4", "state": "fire"},
+    {"expect": "record", "kind": "route", "contains": "fire crew to zone-4"}
+  ]
+}

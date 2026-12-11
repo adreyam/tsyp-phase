@@ -869,3 +869,4 @@ pre.result {
 .cb-tl ol .k-route > b { color: #2fb7a3; }
 .cb-tl ol .k-ai > b { color: #c77dff; }
 .cb-ai-card > .faint { font-size: 12.5px; }
+.cb-cam { display: block; margin: 8px 0 4px; border-radius: 6px; max-width: 100%; height: auto; }

@@ -9,6 +9,10 @@ detect
                 camera evidence (A2A road_status). Only a camera whose flow collapsed (below `accident_flow_ratio` of
                 its normal flow) confirms an accident (T2). Calls alone never dispatch anybody.
     fire        pollution asks (A2A dispatch_unit) when a zone's AQI stays hazardous and rising (T4).
+    camera fire (Brain-only mock street cameras zN-cam1, citybrain/vision.py) the team's YOLOv8 fire/smoke model
+                scans each zone's camera every `vision_scan_s` sim-seconds. Fire at `vision_fire_conf` or more on
+                `vision_confirm` scans in a row -> fire situation and dispatch(fire), even before the air sensors see
+                smoke. Smoke only (`vision_smoke_conf`) -> watched, no dispatch. One frame alone never dispatches.
     valve fault after opening the valves, a sensor whose water still rose more than `valve_rise_m` within
                 `valve_check_s` sim-seconds means the valve did not really move, whatever the Twin reports (T11).
 decide
@@ -63,6 +67,11 @@ class EmergencyAgent(Agent):
         self.quake_calm: Dict[str, int] = {}
         self.tremor_noted: set = set()                       # zones where one station alone shook (logged once)
         self.fire_queue: Dict[str, dict] = {}                # zone -> fire request waiting for its rank and a crew
+        self.cam_last: Dict[str, float] = {}                 # zone -> sim time of the last camera scan
+        self.cam_fire: Dict[str, int] = {}                   # zone -> scans in a row with fire seen
+        self.cam_smoke: Dict[str, int] = {}
+        self.cam_clear: Dict[str, int] = {}
+        self.cam_seen: Dict[str, str] = {}                   # zone -> "fire" | "smoke": what the camera situation says
 
     # ------------------------------------------------------------------ detect
     def detect(self, ev: Event, city: CityView) -> List[Finding]:
@@ -259,6 +268,54 @@ class EmergencyAgent(Agent):
             why.append(f"smoke AQI {aqi:.0f} +{aqi / 10.0:.0f}")
         return score, ", ".join(why)
 
+    def _cameras(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
+        """The YOLOv8 detector on the zones' mock street cameras (citybrain/vision.py)."""
+        vis = getattr(city, "vision", None)
+        if vis is None or not vis.on or city.now is None:
+            return []
+        t = city.now.timestamp()
+        every, need = self.num("vision_scan_s", 10), int(self.num("vision_confirm", 2))
+        fire_c, smoke_c = self.num("vision_fire_conf", 0.45), self.num("vision_smoke_conf", 0.5)
+        out: List[Tuple[Finding, List[Plan]]] = []
+        for zone in sorted(vis.scene):
+            if vis.scene[zone] == "clear" and zone not in self.cam_seen:
+                continue                                     # nothing on that camera: no need to look again
+            if t - self.cam_last.get(zone, 0.0) < every:
+                continue
+            self.cam_last[zone] = t
+            r = vis.scan(zone, t)
+            if r is None:
+                continue
+            seen = ", ".join(f"{d['label']} {d['conf']:.2f}" for d in r["detections"][:3]) or "nothing"
+            ev = {"camera": r["camera"], "frame": r["frame"], "detections": r["detections"][:3], "model": r["model"]}
+            self.cam_fire[zone] = self.cam_fire.get(zone, 0) + 1 if r["fire"] >= fire_c else 0
+            self.cam_smoke[zone] = self.cam_smoke.get(zone, 0) + 1 if r["smoke"] >= smoke_c and r["fire"] < fire_c else 0
+            self.cam_clear[zone] = self.cam_clear.get(zone, 0) + 1 if r["fire"] < fire_c and r["smoke"] < smoke_c else 0
+            if self.cam_fire[zone] >= need and self.cam_seen.get(zone) != "fire":
+                if self.cam_seen.get(zone) == "smoke":
+                    out.append((Finding(f"emergency:camera_smoke:{zone}", f"Smoke on camera in {zone}", "camera_smoke",
+                                        "info", 0.9, f"{r['camera']} now sees fire", Location.of(zone), ev, resolved=True), []))
+                self.cam_seen[zone] = "fire"
+                f = Finding(f"emergency:fire:{zone}", f"Fire in {zone}", "fire", "critical", min(0.99, r["fire"]),
+                            f"{r['model']} sees fire on {r['camera']} on {self.cam_fire[zone]} scans in a row "
+                            f"(frame {r['frame']}: {seen})", Location.of(zone), ev)
+                plans = [] if (zone, "fire") in self.dispatched else self._dispatch(f, zone, "fire", city)
+                out.append((f, plans))
+            elif self.cam_smoke[zone] >= need and zone not in self.cam_seen:
+                self.cam_seen[zone] = "smoke"
+                out.append((Finding(f"emergency:camera_smoke:{zone}", f"Smoke on camera in {zone}", "camera_smoke", "watch",
+                                    min(0.99, r["smoke"]), f"{r['model']} sees smoke but no flame on {r['camera']} on "
+                                    f"{self.cam_smoke[zone]} scans in a row (frame {r['frame']}: {seen}): watching, no "
+                                    f"dispatch on smoke alone", Location.of(zone), ev), []))
+            elif self.cam_clear[zone] >= need and zone in self.cam_seen:
+                what = self.cam_seen.pop(zone)
+                key = f"emergency:fire:{zone}" if what == "fire" else f"emergency:camera_smoke:{zone}"
+                title = f"Fire in {zone}" if what == "fire" else f"Smoke on camera in {zone}"
+                out.append((Finding(key, title, "fire" if what == "fire" else "camera_smoke", "info", 0.9,
+                                    f"{r['camera']} clear again on {self.cam_clear[zone]} scans ({seen})",
+                                    Location.of(zone), ev, resolved=True), []))
+        return out
+
     def _fires(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
         if not self.fire_queue or city.now is None:
             return []
@@ -346,7 +403,7 @@ class EmergencyAgent(Agent):
 
     # ------------------------------------------------------------------ tick: did the valves work?
     def tick(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
-        out = self._fires(city)
+        out = self._fires(city) + self._cameras(city)
         for zone, opened in list(self.flood_open.items()):
             if zone in self.valve_checked or city.now is None:
                 continue

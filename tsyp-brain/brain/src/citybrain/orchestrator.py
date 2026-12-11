@@ -56,6 +56,7 @@ class Orchestrator:
         self.advisors = None
         self.router = None                            # citybrain/routing.py: A* routes for dispatched units
         self.routes: Dict[str, dict] = {}             # zone -> last route (map)
+        self.vision = None                            # citybrain/vision.py: YOLOv8 on the mock street cameras
         self.ai = None                                # citybrain/ai.py: second opinion on new situations (set by brain.py)
         self.agents = {a: cls(cfg) for a, cls in AGENT_CLASSES.items()}
         self.a2a = A2ABus(audit, source.name)
@@ -120,6 +121,8 @@ class Orchestrator:
         self.set_advisors(self.advisors)
         self.city.situations.clear()
         self.routes.clear()
+        if self.vision is not None:
+            self.vision.reset()                # every run starts with clear cameras
         self.city.owned.clear()
         self.city.quarantine.clear()       # refilled from the Guardian's own list on the next event: a device quarantined
                                            # in an earlier run (T10) must not stay quarantined in the next one

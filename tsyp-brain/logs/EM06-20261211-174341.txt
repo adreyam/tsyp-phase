@@ -1,0 +1,46 @@
+EM06  Smoke on a street camera only: watch, no dispatch (YOLOv8)
+================================================================================================================
+RESULT  PASS   4/4 checks passed   source: mock   simulated: 480.0 s   zones: zone-3
+
+The street camera of zone-3 (North Industrial Park, z3-cam1, Brain-only mock camera) shows smoke for five
+  minutes (a smoke machine, a steam vent) but no flame, and no air sensor of the zone rises. Then the street
+  is clear again.
+
+EXPECTED
+  twin: Nothing happens in the city: no fire event, normal AQI.
+  guardian: Every reading trusted.
+  brain: YOLOv8 sees smoke but no flame on two scans in a row: a watched situation 'Smoke on camera in
+    zone-3', no dispatch on smoke alone. It closes once the camera is clear on two scans.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-3)
+  t=    60 s  TRIGGER    the street camera of zone-3 (z3-cam1) shows smoke
+  t=    72 s  WATCHING   [emergency] Smoke on camera in zone-3: watching, no command
+                       why: YOLOv8 (onnxruntime, best.onnx) sees smoke but no flame on z3-cam1 on 2 scans in a
+                         row (frame smoke-04.jpg: smoke 0.85): watching, no dispatch on smoke alone
+  t=   360 s  TRIGGER    the street camera of zone-3 (z3-cam1) shows a clear street again
+  t=   372 s  OVER       Smoke on camera in zone-3 is over
+                       why: z3-cam1 clear again on 2 scans (nothing)
+  (AI System 1 read 2 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (4/4 passed)
+  ✓  A situation was opened emergency camera_smoke
+       seen: Opened [emergency] Smoke on camera in zone-3 (watch)
+  ✓  A record (decision) mentions 'no dispatch on smoke alone'
+       seen: [emergency] Smoke on camera in zone-3: YOLOv8 (onnxruntime, best.onnx) sees smoke but no flame on
+         z3-cam1 on 2 scans in a row (frame smoke-04.jpg: smoke 0.85): watching, no dispatch on smoke alone ->
+         no action needed
+  ✓  A record (situation) mentions 'Closed [emergency] Smoke on camera in zone-3'
+       seen: Closed [emergency] Smoke on camera in zone-3 (resolved, watch)
+  ✓  The Twin never received dispatch zone-3
+       seen: the Twin never received it
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  1 question(s) between axes, 1 situation(s) opened, 1 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  nothing
+
+BY AXIS
+  emergency        1 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): EM06-20261211-174341.jsonl

@@ -64,7 +64,7 @@ def test_system1_router_sends_each_situation_to_its_axis():
 
 
 def test_gemini_may_raise_severity_but_never_lower_it_nor_command(tmp_path, monkeypatch):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "off")
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     asked = []
 
@@ -111,10 +111,35 @@ def test_astar_routes_go_around_closed_junctions_and_floods():
 
 
 def test_q_learning_prefers_a_green_wave_in_a_jam_and_normal_when_free():
-    q = SignalLearner()
+    q = SignalLearner(source="model")                     # the queue model (no SUMO table)
     assert q.advise("z1-tc1", 160, "normal")["best"] == "green_wave"
     assert q.advise("z1-tc1", 70, "normal")["best"] == "normal"
     before = q.j["z1-tc1"].updates
     for f in (150, 145, 140, 120, 100):
         q.observe("z1-tc1", f, "green_wave")
     assert q.j["z1-tc1"].updates == before + 4             # it keeps learning from real readings (4 transitions)
+
+
+def test_q_learning_starts_from_the_sumo_trained_table():
+    q = SignalLearner()
+    a = q.advise("z1-tc1", 160, "normal")
+    jl = q.j["z1-tc1"]
+    assert a["trained_in"] == "SUMO" and a["pretrained_episodes"] >= 100 and a["best"] in ("normal", "green_wave", "adaptive")
+    ev = jl.sumo_eval                                      # measured in SUMO after training, on new episodes
+    assert ev["learnt"] < ev["normal"]                     # fewer cars waiting than the fixed program
+
+
+def test_yolo_sees_fire_and_smoke_on_the_mock_cameras_and_nothing_on_clear_frames():
+    import pytest
+    from citybrain.vision import CameraVision
+    v = CameraVision()
+    if not v.on:
+        pytest.skip(f"camera vision off here: {v.error}")
+    for scene, label in (("fire", "Fire"), ("smoke", "smoke")):
+        for path in v.frames[scene]:
+            assert any(d["label"] == label and d["conf"] >= 0.45 for d in v.detect(path)), path
+    for path in v.frames["clear"]:
+        assert not [d for d in v.detect(path) if d["conf"] >= 0.45], path
+    v.set_scene("zone-4", "fire", 0.0)
+    r = v.scan("zone-4", 25.0)
+    assert r["camera"] == "z4-cam1" and r["fire"] >= 0.45 and r["frame"].startswith("fire-")

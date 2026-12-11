@@ -1,0 +1,73 @@
+EM05  Fire seen on a street camera (YOLOv8)
+================================================================================================================
+RESULT  PASS   4/4 checks passed   source: mock   simulated: 600.0 s   zones: zone-4
+
+A fire starts in zone-4 (West Residential Hills). The zone's street camera z4-cam1 (Brain-only mock camera,
+  real frames from the team's fire dataset) first shows smoke, then flames. The Brain's YOLOv8 fire/smoke
+  model (the emergency engine's best.pt) watches it.
+
+EXPECTED
+  twin: A fire in zone-4: its AQI climbs slowly with the smoke.
+  guardian: Every reading trusted.
+  brain: YOLOv8 sees smoke first: a watched situation, no dispatch. Then it sees flames on two scans in a row:
+    fire situation, dispatch(fire, zone-4) before the air sensors are sure, a green wave for the crew (A2A)
+    and an A* route from the nearest fire station.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-4)
+  t=    60 s  TRIGGER    the street camera of zone-4 (z4-cam1) shows smoke
+  t=    60 s  TRIGGER    fire in zone-4 (intensity 1, for 1800 s)
+  t=    72 s  WATCHING   [emergency] Smoke on camera in zone-4: watching, no command
+                       why: YOLOv8 (onnxruntime, best.onnx) sees smoke but no flame on z4-cam1 on 2 scans in a
+                         row (frame smoke-05.jpg: smoke 0.87): watching, no dispatch on smoke alone
+  t=   104 s  ASKS       emergency asks transportation: road status (zone-4)
+                       why: z4-ec1 reports 7 emergency calls/min (threshold 6): is a camera of zone-4 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-4 below 50% of its normal flow
+                       asked 4 times in all, the last at t=320 s, same answer
+  t=   104 s  WATCHING   [emergency] Emergency calls in zone-4: watching, no command
+                       why: 7 calls/min in zone-4 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-4 below 50% of its normal flow): no dispatch without camera evidence
+  t=   140 s  TRIGGER    the street camera of zone-4 (z4-cam1) shows flames
+  t=   152 s  ASKS       emergency asks transportation: green wave (zone-4)
+                       why: fire responders on their way to zone-4: keep its roads flowing
+                       answer: completed: Twin applied z4-tc1 green_wave
+  t=   152 s  OVER       Smoke on camera in zone-4 is over
+                       why: z4-cam1 now sees fire
+  t=   152 s  DECISION   [emergency] Fire in zone-4: new critical situation
+                       why: YOLOv8 (onnxruntime, best.onnx) sees fire on z4-cam1 on 2 scans in a row (frame
+                         fire-05.jpg: Fire 0.69)
+                       → dispatch fire to zone-4                    Twin: done
+  t=   152 s  DECISION   [transportation] Green wave in zone-4: new info situation
+                       why: emergency asks (A2A): fire responders on their way to zone-4: keep its roads flowing
+                       → z4-tc1 → green wave                        Twin: done
+                       → z4-tc2 → green wave                        Twin: done
+  t=   152 s  ROUTE      fire crew from Fire St. 1 to zone-4: 9 crossings, 800 m, about 67 s (A*)
+  (AI System 1 read 4 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (4/4 passed)
+  ✓  A situation was opened emergency camera_smoke
+       seen: Opened [emergency] Smoke on camera in zone-4 (watch)
+  ✓  A record (decision) mentions 'sees fire on z4-cam1'
+       seen: [emergency] Fire in zone-4: YOLOv8 (onnxruntime, best.onnx) sees fire on z4-cam1 on 2 scans in a
+         row (frame fire-05.jpg: Fire 0.69)
+  ✓  The Twin received dispatch zone-4 fire
+       seen: Twin received dispatch zone-4 fire (executed True)
+  ✓  A record (route) mentions 'fire crew to zone-4'
+       seen: Route for the fire crew to zone-4: from Fire St. 1 via 9 crossings (800 m, about 67 s, A* explored
+         29 crossings)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:07:32Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-4 dispatch_id=disp-000002
+  ts=2026-10-17T12:07:32Z event=command tool=set_signal_plan caller=brain executed=True device_id=z4-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:07:32Z event=command tool=set_signal_plan caller=brain executed=True device_id=z4-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:10:31Z event=event_resolved event_id=ev-001 type=fire zone_id=zone-4
+    resolved_by=dispatch:disp-000002
+
+BY AXIS
+  emergency        2 decision(s),   1 command(s),  0 refused
+  transportation   1 decision(s),   2 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): EM05-20261211-174338.jsonl

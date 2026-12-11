@@ -187,7 +187,8 @@ class GeminiClient:
 
 def _key() -> Optional[str]:
     """GEMINI_API_KEY (or GOOGLE_API_KEY) from the environment; start_brain loads .env. Never from the repo."""
-    return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or None
+    k = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
+    return None if k.strip().lower() in ("", "off", "none") else k
 
 
 class AIAdvisor:
