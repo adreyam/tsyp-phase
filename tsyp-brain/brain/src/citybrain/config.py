@@ -88,12 +88,30 @@ class KafkaCfg(_C):
 
 
 class EnginesCfg(_C):
-    """Axis engines the agents may consult (optional advisors; the Brain never needs them)."""
+    """Axis engines the agents may consult (advisors; the Brain also works without them).
+    mode inprocess: the engines' algorithms run inside the Brain (citybrain/engines_inproc.py), no service needed.
+    mode http (or any URL below set): ask engine services over HTTP (citybrain/engines.py). mode off: rules only."""
+    mode: Literal["inprocess", "http", "off"] = "inprocess"
     energy_url: Optional[str] = None       # e.g. http://127.0.0.1:8400  (GET /triplet-c/advice)
     emergency_url: Optional[str] = None    # e.g. http://127.0.0.1:8085  (GET /triplet-c/flood)
     pollution_url: Optional[str] = None    # e.g. http://127.0.0.1:8100  (GET /triplet-c/air)
     timeout_s: float = Field(default=0.5, gt=0)
     push_readings: bool = True             # forward the trusted readings each engine needs (POST /triplet-c/readings)
+
+
+class AICfg(_C):
+    """The AI layer (citybrain/ai.py): System 1 router (Laya, or the built-in similarity router) on every new
+    situation; System 2 Gemini when GEMINI_API_KEY is set in the environment (.env). Never commands the Twin."""
+    enabled: bool = True
+    system2: bool = True                         # use Gemini when a key is set
+    model: str = "gemini-3.5-flash-lite"         # or GEMINI_MODEL in .env
+    timeout_s: float = Field(default=12.0, gt=0)
+    min_interval_s: float = Field(default=4.0, ge=0)   # at most one Gemini call per this many seconds (free tier ~15/min)
+    backoff_s: float = Field(default=60.0, ge=0)       # after a quota (429) or overload (503) answer, wait this long
+    repeat_after_s: float = Field(default=120.0, ge=0) # the same situation is not asked again before this
+    queue: int = Field(default=20, ge=1)         # situations waiting for Gemini; more are explained by System 1 only
+    system1_threshold: float = Field(default=0.60, ge=0, le=1)
+    may_raise_severity: bool = True              # the AI may raise a situation's severity, never lower it
 
 
 class FallbackCfg(_C):
@@ -140,6 +158,7 @@ class Config(_C):
     guardian: GuardianCfg = GuardianCfg()
     kafka: KafkaCfg = KafkaCfg()
     engines: EnginesCfg = EnginesCfg()
+    ai: AICfg = AICfg()
     fallback: FallbackCfg = FallbackCfg()
     policy: PolicyCfg = PolicyCfg()
     mock: MockCfg = MockCfg()

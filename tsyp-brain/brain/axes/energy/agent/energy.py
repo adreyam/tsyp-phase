@@ -66,7 +66,7 @@ class EnergyAgent(Agent):
         horizon = self.num("forecast_horizon_s", 45)
         if self.advisor is not None:
             adv = self.advisor.energy(zone)
-            if adv and adv.get("forecast_mw") is not None:
+            if adv and adv.get("forecast_mw") is not None and adv.get("ready", True):
                 return float(adv["forecast_mw"]), (f"energy engine: {adv['forecast_mw']:.0f} MW in {adv.get('horizon_s', 45)} s, "
                                                    f"P(overload) {float(adv.get('p_overload') or 0):.2f}")
         hist = list(city.history.get(dev, ()))

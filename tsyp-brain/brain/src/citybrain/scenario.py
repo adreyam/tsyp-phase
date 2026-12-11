@@ -475,6 +475,8 @@ def write_report(log_path: Path, spec: dict, result: dict, recs: List[dict], twi
         sv = story.view()
         out.append(f"WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: {zones})")
         out += story_text(sv) or ["  nothing happened in these zones"]
+        if sv.get("ai_agree"):
+            out.append(_wrap(f"(AI System 1 read {sv['ai_agree']} more situation(s) and agreed with the rules: not listed)", "  ", 112))
         out.append("")
         if checks:
             out.append(f"CHECKS ({passed}/{len(checks)} passed)")

@@ -857,3 +857,15 @@ pre.result {
 @keyframes fx-drift { from { transform: translate(-10px, 0) scale(1); } to { transform: translate(14px, -8px) scale(1.12); } }
 @keyframes fx-shake { 25% { transform: translate(2px, -1px); } 75% { transform: translate(-2px, 1px); } }
 @media (prefers-reduced-motion: reduce) { .grid-map [class^="fx-"], .grid-map [class*=" fx-"] { animation: none !important; } }
+
+/* the Brain's AI and engines (City page) */
+.cb-ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.cb-ai-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--sunken); }
+.cb-ai-card.off { opacity: .6; }
+.cb-ai-card h3 { margin: 0 0 2px; font-size: 14px; }
+.cb-ai-kpi { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0 4px; font-size: 13px; }
+.cb-ai-list { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; display: grid; gap: 4px; }
+.cb-ai-list time { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+.cb-tl ol .k-route > b { color: #2fb7a3; }
+.cb-tl ol .k-ai > b { color: #c77dff; }
+.cb-ai-card > .faint { font-size: 12.5px; }

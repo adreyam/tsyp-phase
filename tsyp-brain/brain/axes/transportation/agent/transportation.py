@@ -17,6 +17,9 @@ A2A skills (answered by this agent, which owns the signals)
 Reroute (option `reroute_on_crash`, off by default): a green_wave asked for responders with crashed cameras in
 'avoid' also closes the approach to the blocked junction (red_restriction on those cameras) and opens a detour
 (green_wave on the zone's other cameras and on the cameras of the nearest zone); end_green_wave undoes all of it.
+Q-learning (citybrain/qlearning.py, the transportation engine's QLAgent method): every trusted camera reading
+teaches a learner per junction which plan drains a queue; its advice is written in the jam finding next to the rule's
+choice. The rules decide. The learner is shared by the Brain's runs, so it keeps what it learnt between scenarios.
 Silent on a calm day (T1) and on contained or missing cameras (T10): only trusted, recent readings count.
 """
 from __future__ import annotations
@@ -25,6 +28,7 @@ from typing import Dict, List, Tuple
 
 from citybrain.agents.base import Agent, CityView, Finding, Plan
 from citybrain.contracts import Event, Location, devices_in
+from citybrain.qlearning import SignalLearner
 
 
 class TransportationAgent(Agent):
@@ -37,6 +41,7 @@ class TransportationAgent(Agent):
         "green_wave": "keep a zone's roads flowing for responders (input: zone, avoid: [camera ids])",
         "end_green_wave": "signals of a zone back to normal (input: zone)",
     }
+    learner = SignalLearner()                      # shared by every run of the Brain: experience is kept
 
     def __init__(self, cfg):
         super().__init__(cfg)
@@ -68,6 +73,9 @@ class TransportationAgent(Agent):
     def detect(self, ev: Event, city: CityView) -> List[Finding]:
         dev, flow = ev.origin.device_id, ev.value() or 0.0
         jam, clear = self.num("jam_flow", 140), self.num("clear_flow", 110)
+        plan = city.actuator(dev, "signal_plan", "normal")
+        self.learner.clear = clear
+        self.learner.observe(dev, flow, plan)
         key = f"transportation:jam:{dev}"
         if flow > jam:
             self.high[dev], self.low[dev] = self.high.get(dev, 0) + 1, 0
@@ -76,8 +84,10 @@ class TransportationAgent(Agent):
         if dev not in self.jammed and self.high.get(dev, 0) >= int(self.num("jam_samples", 3)):
             self.jammed.add(dev)
             return [Finding(key, f"Traffic jam at {dev}", "jam", "watch", 0.8,
-                            f"{dev} above {jam:g} veh/min for {self.high[dev]} readings ({flow:.0f} veh/min)",
-                            Location.of(ev.zone), {"device": dev, "readings": [ev.reading_id]})]
+                            f"{dev} above {jam:g} veh/min for {self.high[dev]} readings ({flow:.0f} veh/min); "
+                            + self.learner.text(dev, flow, plan),
+                            Location.of(ev.zone), {"device": dev, "readings": [ev.reading_id],
+                                                   "q_learning": self.learner.advise(dev, flow, plan)})]
         if dev in self.jammed and self.low.get(dev, 0) >= int(self.num("clear_samples", 3)):
             self.jammed.discard(dev)
             return [Finding(key, f"Traffic jam at {dev}", "jam", "info", 0.9,

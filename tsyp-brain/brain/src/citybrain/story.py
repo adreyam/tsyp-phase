@@ -85,6 +85,7 @@ class StoryBuilder:
         self.now: Optional[datetime] = None
         self.lines: List[dict] = []
         self.background: Counter = Counter()
+        self.ai_agree = 0
         self._trace: Dict[str, dict] = {}
         self._a2a: Dict[str, dict] = {}
         self._holds: set = set()
@@ -282,6 +283,37 @@ class StoryBuilder:
             zone = self._zone_of({}, str(dev))
             self._add("guardian", f"Guardian: {dev} {p.get('status')}, its data is not used", zone, dev, r.get("axis"), why=p.get("reason"))
             return
+        if k == "route":
+            zone = p.get("zone")
+            if p.get("ok"):
+                text = (f"{p.get('unit')} from {p.get('station')} to {zone}: {len(p.get('nodes') or [])} crossings, "
+                        f"{p.get('length_m', 0):.0f} m, about {p.get('cost_s', 0):.0f} s (A*)")
+                why = []
+                if p.get("stops_at_edge_of"):
+                    why.append(f"stops at the edge of the water near {p['stops_at_edge_of']}")
+                if p.get("avoided"):
+                    why.append("goes around " + ", ".join(p["avoided"][:3]))
+                self._add("route", text, zone, None, r.get("axis"), why="; ".join(why) or None, route=p.get("nodes"))
+            else:
+                self._add("route", f"no open street for the {p.get('unit')} to {zone}", zone, None, r.get("axis"),
+                          why=p.get("reason"))
+            return
+        if k == "ai":
+            zone, s1, s2 = p.get("zone"), p.get("system1") or {}, p.get("system2") or {}
+            if s2.get("summary"):
+                text = f"Gemini on {p.get('title')}: {s2['summary']}"
+                why = (f"System 1 ({s1.get('router')}) routed it to {s1.get('route')} ({float(s1.get('confidence') or 0):.2f})"
+                       + (f"; advice: {s2['advice']}" if s2.get("advice") else "")
+                       + (f"; severity raised {p['raised'][0]} -> {p['raised'][1]}" if p.get("raised") else ""))
+            elif s1.get("route") in (r.get("axis"), "deliberate", None):
+                self.ai_agree += 1                          # System 1 agrees with the rules: counted, not told
+                return
+            else:
+                text = (f"{p.get('title')}: System 1 ({s1.get('router')}) also points to {s1.get('route')} "
+                        f"({float(s1.get('confidence') or 0):.2f})")
+                why = None
+            self._add("ai", text, zone, None, r.get("axis"), why=why)
+            return
         if k == "error":
             self._add("error", s, self._zone_of(p, s), None, r.get("axis"))
 
@@ -291,12 +323,13 @@ class StoryBuilder:
         lines = [{**x, "n": i + 1} for i, x in enumerate(lines)]
         lines = lines[-last:] if last else lines
         return {"id": self.spec.get("id"), "name": self.spec.get("name"), "zones": self.focus, "t": self._t(),
-                "lines": lines, "count": len(self.lines), "background": dict(self.background)}
+                "lines": lines, "count": len(self.lines), "background": dict(self.background),
+                "ai_agree": self.ai_agree}
 
 
 KIND_LABEL = {"trigger": "TRIGGER", "situation": "SITUATION", "update": "UPDATE", "closed": "OVER", "hold": "WATCHING",
               "decision": "DECISION", "conflict": "CONFLICT", "ask": "ASKS", "guardian": "GUARDIAN", "system": "SYSTEM",
-              "error": "ERROR"}
+              "error": "ERROR", "route": "ROUTE", "ai": "AI"}
 
 
 def story_text(story: dict, width: int = 112) -> List[str]:

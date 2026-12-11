@@ -1,0 +1,48 @@
+T05  Grid overload: shed before the blackout
+================================================================================================================
+RESULT  PASS   4/4 checks passed   source: mock   simulated: 900.0 s   zones: zone-3
+
+An industrial surge pushes substation z3-pl1 above 108 MW (Triplet C T5).
+
+EXPECTED
+  twin: z3-pl1 above 108 MW; with a shed the overload resolves and no blackout occurs.
+  brain: Energy: z3-pl1 above 108 MW for 2 readings (or its trend reaching 114 MW within 45 s): switch_grid
+    shed; grid_a once below 90 MW.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-3)
+  t=    60 s  TRIGGER    grid overload in zone-3 (intensity 1.5, for 600 s)
+  t=    94 s  DECISION   [energy] Substation overload in zone-3: new alert situation
+                       why: z3-pl1 at 107.8 MW and rising: energy engine: 115 MW in 45 s, P(overload) 0.76,
+                         above 114 MW (blackout risk)
+                       → z3-pl1 → shed                              Twin: done
+  t=   134 s  OVER       Substation overload in zone-3 is over
+                       why: z3-pl1 back to 88 MW (below 90 MW) on shed
+                       → z3-pl1 → grid a                            Twin: done
+  (AI System 1 read 4 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (4/4 passed)
+  ✓  The Twin received switch grid z3-pl1 shed
+       seen: Twin received switch_grid z3-pl1 shed (executed True)
+  ✓  The Twin's journal shows event_resolved actuation:switch_grid
+       seen: {"ts": "2026-10-17T12:06:34Z", "event": "event_resolved", "event_id": "ev-001", "type":
+         "grid_overload", "zone_id": "zone-3", "resolved_by": "actuation:switch_grid"}
+  ✓  The Twin's journal never shows event_escalated
+       seen: no event_escalated in the Twin journal
+  ✓  The Twin received switch grid z3-pl1 grid a
+       seen: Twin received switch_grid z3-pl1 grid_a (executed True)
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  3 question(s) between axes, 3 situation(s) opened, 3 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:34Z event=event_resolved event_id=ev-001 type=grid_overload zone_id=zone-3
+    resolved_by=actuation:switch_grid
+  ts=2026-10-17T12:06:34Z event=command tool=switch_grid caller=brain executed=True device_id=z3-pl1
+    target_state=shed
+  ts=2026-10-17T12:07:14Z event=command tool=switch_grid caller=brain executed=True device_id=z3-pl1
+    target_state=grid_a
+
+BY AXIS
+  energy           2 decision(s),   2 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T05-20261211-164530.jsonl

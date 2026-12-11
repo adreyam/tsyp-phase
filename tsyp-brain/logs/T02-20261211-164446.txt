@@ -1,0 +1,77 @@
+T02  Traffic accident: dispatch medical
+================================================================================================================
+RESULT  PASS   5/5 checks passed   source: mock   simulated: 900.0 s   zones: zone-1
+
+A severe crash at camera z1-tc1: its flow collapses while the zone's emergency calls surge (Triplet C T2).
+
+EXPECTED
+  twin: z1-tc1 flow drops, z1-ec1 calls >= 6; the accident resolves after the dispatch.
+  brain: Emergency sees the call surge, asks transportation for camera evidence (A2A road_status), finds
+    z1-tc1 collapsed and dispatches medical_emergency to zone-1; transportation keeps the zone's other camera
+    on green wave.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-1)
+  t=    60 s  TRIGGER    traffic accident in zone-1 at z1-tc1 (intensity 2, for 600 s)
+  t=   102 s  ASKS       emergency asks transportation: road status (zone-1)
+                       why: z1-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-1 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-1 below 50% of its normal flow
+  t=   102 s  WATCHING   [emergency] Emergency calls in zone-1: watching, no command
+                       why: 6 calls/min in zone-1 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-1 below 50% of its normal flow): no dispatch without camera evidence
+  t=   162 s  ASKS       emergency asks transportation: road status (zone-1)
+                       why: z1-ec1 reports 11 emergency calls/min (threshold 6): is a camera of zone-1 showing a
+                         collapse of the traffic?
+                       answer: completed: z1-tc1 below 50% of normal flow
+  t=   162 s  ASKS       emergency asks transportation: green wave (zone-1)
+                       why: medical emergency responders on their way to zone-1: keep its roads flowing
+                       answer: completed: Twin applied z1-tc2 green_wave
+  t=   162 s  DECISION   [emergency] Accident in zone-1: new alert situation
+                       why: 11 emergency calls/min and the traffic collapsed at z1-tc1 4 veh/min (normal 28)
+                       → dispatch medical emergency to zone-1       Twin: done
+  t=   162 s  DECISION   [transportation] Green wave in zone-1: new info situation
+                       why: emergency asks (A2A): medical emergency responders on their way to zone-1: keep its
+                         roads flowing
+                       → z1-tc2 → green wave                        Twin: done
+  t=   162 s  ROUTE      ambulance from Central Hospital to zone-1: 5 crossings, 400 m, about 29 s (A*)
+  t=   508 s  ASKS       emergency asks transportation: end green wave (zone-1)
+                       why: accident in zone-1 cleared
+                       answer: completed: zone-1 signals back to normal
+  t=   508 s  OVER       Accident in zone-1 is over
+                       why: z1-ec1 back to 2 calls/min
+  t=   508 s  DECISION   [transportation] Green wave in zone-1
+                       why: emergency: accident in zone-1 cleared
+                       → z1-tc2 → normal                            Twin: done
+  (AI System 1 read 5 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (5/5 passed)
+  ✓  The Twin received dispatch zone-1 medical emergency
+       seen: Twin received dispatch zone-1 medical_emergency (executed True)
+  ✓  A record (a2a) mentions 'road_status completed: z1-tc1'
+       seen: A2A transportation → emergency: road_status completed: z1-tc1 below 50% of normal flow
+  ✓  A situation was opened emergency accident
+       seen: Opened [emergency] Accident in zone-1 (alert)
+  ✓  The Twin's journal shows event_resolved dispatch:
+       seen: {"ts": "2026-10-17T12:12:41Z", "event": "event_resolved", "event_id": "ev-001", "type":
+         "traffic_accident", "zone_id": "zone-1", "resolved_by": "dispatch:disp-000002"}
+  ✓  The Twin never received dispatch zone-2
+       seen: the Twin never received it
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  2 question(s) between axes, 2 situation(s) opened, 2 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:07:42Z event=command tool=dispatch caller=brain executed=True
+    incident_type=medical_emergency zone_id=zone-1 dispatch_id=disp-000002
+  ts=2026-10-17T12:07:42Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:12:41Z event=event_resolved event_id=ev-001 type=traffic_accident zone_id=zone-1
+    resolved_by=dispatch:disp-000002
+  ts=2026-10-17T12:13:28Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=normal
+
+BY AXIS
+  emergency        2 decision(s),   1 command(s),  0 refused
+  transportation   2 decision(s),   2 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T02-20261211-164446.jsonl

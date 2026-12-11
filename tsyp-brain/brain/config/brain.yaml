@@ -44,12 +44,22 @@ kafka:                              # Triplet C shared broker (infra/kafka in th
   stale_after_s: 10
   verdict_valid_s: 30               # simulation seconds a Guardian verdict covers the device's later readings
 
-engines:                            # axis engines the agents may consult (optional: unset = not used)
+engines:                            # axis engines the agents consult (second opinions; the rules decide)
+  mode: inprocess                   # inprocess: the engines' own algorithms run inside the Brain (no service needed)
+                                    # http: ask the engine services below (also used when a URL is set) · off: rules only
   energy_url:                       # e.g. http://127.0.0.1:8400   load forecast + overload probability (energy_brain.triplet_c)
   emergency_url:                    # e.g. http://127.0.0.1:8085   flood risk index (second opinion)
   pollution_url:                    # e.g. http://127.0.0.1:8100   air risk level (second opinion)
   timeout_s: 0.5
   push_readings: true
+
+ai:                                 # citybrain/ai.py: a second opinion on every new situation
+  enabled: true                     # System 1 router (Laya if installed, else the built-in similarity router)
+  system2: true                     # Gemini, only when GEMINI_API_KEY is set in .env (never put the key here)
+  model: gemini-3.5-flash-lite      # or GEMINI_MODEL in .env
+  min_interval_s: 4                 # at most one Gemini call every 4 s (free tier is about 15 a minute)
+  backoff_s: 60                     # after a quota (429) or overload (503) answer, wait 60 s
+  may_raise_severity: true          # the AI may raise a situation's severity, never lower it, never command
 
 fallback:
   auto_switch_to_mock: false        # true = if the live Twin stays unreachable, the Brain switches itself to mock

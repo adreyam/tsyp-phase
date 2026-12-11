@@ -1034,7 +1034,7 @@
       <span>${(m.situations || []).length} open situation(s)</span>`;
   }
 
-  const TL_KINDS = { event: "Reading", verdict: "Guardian", decision: "Decision", a2a: "A2A", conflict: "Conflict", ignored: "Ignored", action: "Action", feedback: "Twin" };
+  const TL_KINDS = { event: "Reading", verdict: "Guardian", decision: "Decision", a2a: "A2A", conflict: "Conflict", ignored: "Ignored", action: "Action", feedback: "Twin", route: "Route", ai: "AI" };
   // device codes in plain words (display only: the log keeps the exact ids)
   function tlHuman(text) {
     return String(text ?? "").replace(/\bset_signal_plan\b/g, "signal plan").replace(/\bswitch_grid\b/g, "grid")
@@ -1089,6 +1089,10 @@
         lines.push(["k-conflict", "Conflict", tlHuman(r.summary), rel(r)]);
       } else if (r.kind === "ignored") {
         lines.push(["k-ignored", "Not sent", tlHuman(r.summary.replace(/^\[[a-z]+\]\s*/, "")), rel(r)]);
+      } else if (r.kind === "route") {
+        lines.push(["k-route", "Route", tlHuman(r.summary.replace(/^Route for the /, "")), rel(r)]);
+      } else if (r.kind === "ai") {
+        lines.push(["k-ai", "AI", tlHuman(r.summary.replace(/^AI on \[[a-z]+\] [^:]*:\s*/, "")), rel(r)]);
       } else if (r.kind === "feedback" && !used.has(r.seq) && !acts.length) {
         lines.push(["k-feedback", "Twin", tlHuman(r.summary), rel(r)]);
       }
@@ -1685,18 +1689,29 @@
       // where to: the event of this zone if the scenario put one there, else the middle of the zone
       const e = ev.find(x => x.z === z && x.type !== "attack" && x.type !== "rain_storm") || ev.find(x => x.z === z);
       const [tx, ty] = e ? [e.spot.x, e.spot.y] : gmZoneCenter(z);
-      const ex = GM.O + Math.round((tx - GM.O) / GM.P) * GM.P, ey = GM.O + Math.round((ty - GM.O) / GM.P) * GM.P;
+      let ex = GM.O + Math.round((tx - GM.O) / GM.P) * GM.P, ey = GM.O + Math.round((ty - GM.O) / GM.P) * GM.P;
+      const rt = ((m.routes || {})[z] || {});            // the Brain's A* route (pollution engine): station -> crossings
+      const way = rt.ok && rt.nodes && rt.nodes.length ? rt.nodes.map(([c, r]) => gmCross(c, r)) : null;
+      if (way) [ex, ey] = way[way.length - 1];
       const sts = Object.entries(GM_MARKS).filter(([, v]) => v[0] === kind).map(([id]) => { const { c, r } = gmCell(id), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B + GM.S / 2]; })
         .sort((a, b) => Math.hypot(a[0] - tx, a[1] - ty) - Math.hypot(b[0] - tx, b[1] - ty));
       for (let i = 0; i < Math.min(n, 3); i++) {
-        const [sx, sy] = sts[i % Math.max(1, sts.length)] || [ex, ey];
         const px = ex + (i - 1) * 16 + 10, py = ey + 12;           // park beside the spot, side by side
+        if (way) {
+          const st0 = rt.station_block ? (() => { const { c, r } = gmCell(rt.station_block), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B + GM.S / 2]; })() : way[0];
+          const d = `M${st0[0]} ${st0[1]} ` + way.map(([x, y]) => `L${x} ${y}`).join(" ") + ` L${px} ${py}`;
+          const len = way.reduce((a, p, k) => a + (k ? Math.hypot(p[0] - way[k - 1][0], p[1] - way[k - 1][1]) : 0), 60);
+          out.push({ z, i, d, col, name: `${rt.unit || name} from ${rt.station}`, kind, dur: Math.max(2.5, len / 140).toFixed(1), astar: true,
+            why: rt.avoided && rt.avoided.length ? `A* route, goes around ${rt.avoided.join(", ")}` : `A* route, ${rt.length_m} m, about ${Math.round(rt.cost_s)} s` });
+          continue;
+        }
+        const [sx, sy] = sts[i % Math.max(1, sts.length)] || [ex, ey];
         const d = `M${sx} ${sy} H${ex} V${ey} L${px} ${py}`, len = Math.abs(ex - sx) + Math.abs(ey - sy) + 20;
         out.push({ z, i, d, col, name, kind, dur: Math.max(2.5, len / 140).toFixed(1) });
       }
     }
     const key = out.map(u => u.z + u.i + u.col + u.d).join("|");
-    const svg = out.map(u => `<g><title>${esc(u.name)} sent to ${esc(u.z)} by the City Brain</title><path d="${u.d}" fill="none" stroke="${u.col}" stroke-width="2" stroke-dasharray="3 5" opacity=".45"/>
+    const svg = out.map(u => `<g><title>${esc(u.name)} sent to ${esc(u.z)} by the City Brain${u.why ? " · " + esc(u.why) : ""}</title><path d="${u.d}" fill="none" stroke="${u.col}" stroke-width="${u.astar ? 3.5 : 2}" stroke-dasharray="${u.astar ? "7 5" : "3 5"}" opacity="${u.astar ? ".8" : ".45"}" stroke-linejoin="round"/>
       <g><rect x="-11" y="-6" width="22" height="12" rx="2.5" fill="${u.col}" stroke="#111" stroke-width="1"/>
         ${u.kind === "fire" ? `<rect x="-7" y="-1" width="14" height="2" fill="#c9cdd3"/>` : u.kind === "hospital" ? `<path d="M-2 -4h4v3h3v2h-3v3h-4v-3h-3v-2h3z" fill="#e5484d"/>` : `<rect x="-8" y="-4" width="9" height="8" fill="#1f7f73"/>`}
         <circle cx="7" cy="-4" r="2.4" fill="#4aa3ff" class="gm-siren"/><circle cx="7" cy="4" r="2.4" fill="#ff453a" class="gm-siren" style="animation-delay:-.25s"/>
@@ -1767,7 +1782,8 @@
   // the map (same text as the .txt log, from /api/brain/story).
   const STORY_KIND = { trigger: ["TRIGGER", "#f5b301"], situation: ["SITUATION", "var(--watch)"], hold: ["WATCHING", "var(--watch)"],
     update: ["UPDATE", "var(--watch)"], closed: ["OVER", "var(--ok)"], decision: ["DECISION", null], conflict: ["CONFLICT", "var(--critical)"],
-    ask: ["ASKS", "#5aa9ff"], guardian: ["GUARDIAN", "#a77bf3"], system: ["SYSTEM", "var(--muted)"], error: ["ERROR", "var(--critical)"] };
+    ask: ["ASKS", "#5aa9ff"], guardian: ["GUARDIAN", "#a77bf3"], system: ["SYSTEM", "var(--muted)"], error: ["ERROR", "var(--critical)"],
+    route: ["ROUTE", "#2fb7a3"], ai: ["AI", "#c77dff"] };
   const storyCol = ln => (STORY_KIND[ln.kind] || [])[1] || (CB_AXES[ln.axis] || {}).hue || "var(--focus)";
   const storyOn = st => st && st.running && (st.running.state === "running" || st.running.state === "starting" || (st.lines || []).length);
   function gmStoryPos(ln, pos) {
@@ -1933,6 +1949,7 @@
           <span><i style="background:var(--muted)"></i>contained by the Guardian / not used</span>
           <span class="faint">Thresholds are the agents' own (water 7 m, load 108 MW, AQI 150, calls 6/min). An actuator tag shows a non-normal state.</span></div></section>
       <section class="panel"><div class="panel-head"><h2>Brain Test Book, by axis</h2><span class="spacer"></span><span class="faint">one click plays a scenario on the running Brain · simulated time · one log per run in logs/ · same groups as <code>python scenarios/run.py --axis &lt;axis&gt;</code></span></div><div class="cb-book" id="cb-scen"></div></section>
+      <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>The Brain's AI and engines</h2><span class="spacer"></span><span class="faint">second opinions only: the rule agents decide, nothing here commands the Twin</span></div><div class="cb-ai" id="cb-ai"></div></section>
       <section class="panel"><div class="panel-head"><h2>Live timeline</h2><span class="faint">each card: what happened, why, the commands sent and the Twin's answer</span><span class="spacer"></span><div class="chips" id="cb-tl-filter"><button class="chip" type="button" data-tlf="important" aria-pressed="true">Actions &amp; alerts</button><button class="chip" type="button" data-tlf="all" aria-pressed="false">Everything</button></div></div><ul class="cb-tl" id="cb-tl"></ul></section>
       <section class="panel"><div class="panel-head"><h2>Agents talking to each other (A2A)</h2><span class="spacer"></span><span class="faint" id="cb-a2a-sum">one axis asks another; the owner of the actuators decides how</span></div>
         <div class="cb-a2a"><ul class="cb-a2a-list" id="cb-a2a"><li class="feed-empty">No A2A message yet.</li></ul><div class="cb-a2a-cards" id="cb-a2a-cards"></div></div></section>`;
@@ -1957,7 +1974,7 @@
     const h = $("zb-board"), html = zbBoard(S.cb.map);
     if (h && h._html !== html) { h.innerHTML = html; h._html = html; }
     if ($("zb-sum")) $("zb-sum").innerHTML = zbSummary(S.cb.map);
-    cbTimeline(); cbScen(); cbA2A();
+    cbTimeline(); cbScen(); cbA2A(); cbAI();
   }
 
 
@@ -1974,6 +1991,29 @@
     if (host._html !== html) { host.innerHTML = html; host._html = html; }
     const ch = (v.agents || []).map(a => `<div><b style="color:${hue(a.axis)}">${esc(a.axis)}</b>${a.skills.length ? a.skills.map(s => `<code title="${esc(s.description)}">${esc(s.id)}</code>`).join("") : '<span class="faint">no skill</span>'}</div>`).join("");
     if (cards._html !== ch) { cards.innerHTML = `<div class="faint">Skills each agent offers</div>` + ch; cards._html = ch; }
+  }
+  // the AI layer (System 1 router + Gemini), the engines running inside the Brain, A* routes and Q-learning
+  function cbAI() {
+    const host = $("cb-ai"); if (!host) return;
+    const st = (S.cb.view || {}).status || {}, ai = st.ai, eng = st.engines || {}, m = S.cb.map || {};
+    const tl = S.cb.tl || [];
+    const lastAI = tl.filter(r => r.kind === "ai").slice(-4).reverse();
+    const lastQ = tl.filter(r => r.kind === "decision" && /Q-learning/.test(r.summary)).slice(-1)[0];
+    const routes = Object.values(m.routes || {}).sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, 3);
+    const card = (title, sub, body, on = true) => `<div class="cb-ai-card ${on ? "" : "off"}"><h3>${title}</h3><div class="faint">${sub}</div>${body}</div>`;
+    const ec = Object.entries(eng).map(([k, v]) => `<li><b>${esc(k)}</b> ${esc(v.algorithm || v.url || "")} <span class="${v.up ? "tl-ok" : "tl-bad"}">${v.up ? "on" : "off"}</span><span class="faint"> · ${v.readings ?? "–"} readings, asked ${v.asked ?? "–"}×</span></li>`).join("");
+    const html = `<div class="cb-ai-grid">
+      ${card("AI · System 1 + System 2", ai ? `System 1: ${esc(ai.system1)} · System 2: ${esc(ai.system2)}` : "off",
+        ai ? `<div class="cb-ai-kpi"><span>situations read <b>${ai.situations_read}</b></span><span>Gemini answers <b>${ai.gemini_answers}</b></span><span>severity raised <b>${ai.raised}</b></span>${ai.errors ? `<span class="tl-bad">Gemini errors ${ai.errors}</span>` : ""}</div>
+          <ul class="cb-ai-list">${lastAI.map(r => `<li><time>${hms(r.ts)}</time>${esc(tlHuman(r.summary.replace(/^AI on /, "")))}</li>`).join("") || '<li class="faint">waiting for a situation</li>'}</ul>
+          ${ai.last_error ? `<div class="faint">last Gemini error: ${esc(ai.last_error)}</div>` : ""}` : "", !!ai)}
+      ${card("Engines inside the Brain", "the axis engines' own algorithms, fed with trusted readings", `<ul class="cb-ai-list">${ec || '<li class="faint">engines off</li>'}</ul>`, !!ec)}
+      ${card("A* routes (pollution engine)", "units take the fastest open streets, around closed junctions and flooded streets",
+        `<ul class="cb-ai-list">${routes.map(r => `<li><b>${esc(r.unit)}</b> → ${esc(r.zone)}: ${r.ok ? `from ${esc(r.station)}, ${r.length_m} m, ~${Math.round(r.cost_s)} s, explored ${r.expanded}${r.avoided && r.avoided.length ? `<span class="faint"> · around ${esc(r.avoided.join(", "))}</span>` : ""}` : esc(r.reason)}</li>`).join("") || '<li class="faint">no unit sent yet</li>'}</ul>`)}
+      ${card("Q-learning (transport engine)", "one learner per junction, pre-trained, learns from every camera reading",
+        `<ul class="cb-ai-list">${lastQ ? `<li><time>${hms(lastQ.ts)}</time>${esc(tlHuman((lastQ.summary.match(/Q-learning[^;]*\)/) || [lastQ.summary])[0]))}</li>` : '<li class="faint">advice appears with the next traffic jam</li>'}</ul>`)}
+    </div>`;
+    if (host._html !== html) { host.innerHTML = html; host._html = html; }
   }
   async function pollBrain(view, tick) {
     const jobs = [getJSON("/api/brain").then(v => { S.cb.view = v; })];
