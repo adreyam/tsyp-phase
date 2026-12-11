@@ -54,7 +54,9 @@
   // ------------------------------------------------------------------ routing
   function parseRoute() {
     const parts = (location.hash.replace(/^#\/?/, "") || "overview").split("/");
-    const view = ["overview", "city", "emergency", "waste", "air", "energy", "transport", "agents", "log"].includes(parts[0]) ? parts[0] : "overview";
+    if (parts[0] === "emergency") return { view: "agent", sub: "emergency" };          // old link
+    if (parts[0] === "agent") return { view: "agent", sub: AGENT_INFO[parts[1]] ? parts[1] : "emergency" };
+    const view = ["overview", "city", "waste", "air", "energy", "transport", "agents", "log"].includes(parts[0]) ? parts[0] : "overview";
     const sub = parts[1] || (DOMAINS[view] ? "twin" : "");
     return { view, sub };
   }
@@ -78,74 +80,166 @@
     $("nav").innerHTML =
       `<a href="#/overview" class="plain"${S.route.view === "overview" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Overview</span></a>
        <a href="#/city" class="plain"${S.route.view === "city" ? ' aria-current="page"' : ""}><span class="hue" style="background:var(--emergency)"></span><span class="label">City</span></a>
-       <div class="nav-group">Domains</div>
-       ${emergencyNav()}${item("waste", "Waste")}${item("air", "Air quality")}${item("energy", "Energy")}${item("transport", "Transport")}
+       <div class="nav-group">City Brain agents</div>
+       ${AGENT_ORDER.map(agentNav).join("")}
        <div class="nav-group">Supervision</div>
-       <a href="#/agents" class="plain"${S.route.view === "agents" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Agents</span></a>
-       <a href="#/log" class="plain"${S.route.view === "log" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Decision log</span></a>`;
+       <a href="#/agents" class="plain"${S.route.view === "agents" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">All agents</span></a>
+       <a href="#/log" class="plain"${S.route.view === "log" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Decision log</span></a>
+       <details class="nav-more"${DOMAINS[S.route.view] ? " open" : ""}><summary class="nav-group">Separate engine services (optional)</summary>
+       ${item("waste", "Waste")}${item("air", "Air quality")}${item("energy", "Energy")}${item("transport", "Transport")}</details>`;
     const links = ov?.links || {};
-    $("links").innerHTML = Object.entries(LINK_NAMES).map(([k, n]) => {
-      const l = links[k];
-      const on = l?.online;
-      return `<div><span>${esc(n)}</span><span><span class="dot ${on ? "ok" : "offline"}"></span> ${on ? `${fmt(l.latency_ms)} ms` : "offline"}</span></div>`;
-    }).join("");
+    const bl = links.brain, bon = bl?.online;
+    $("links").innerHTML = `<div><span><b>City Brain</b></span><span><span class="dot ${bon ? "ok" : "offline"}"></span> ${bon ? `${fmt(bl.latency_ms)} ms` : "not started"}</span></div>`
+      + AGENT_ORDER.map(ax => { const a = agentState(ax), c = a.on && a.reg;
+        return `<div><span>&nbsp;&nbsp;${esc(a.info.name)} agent</span><span><span class="dot ${c ? "ok" : "offline"}"></span> ${c ? "connected" : "waiting"}</span></div>`; }).join("")
+      + `<div class="links-sub">Optional, separate engine services</div>`
+      + ["waste_air", "energy", "transport"].map(k => { const l = links[k], on = l?.online;
+        return `<div class="faint"><span>${esc(LINK_NAMES[k])}</span><span><span class="dot ${on ? "ok" : "offline"}"></span> ${on ? `${fmt(l.latency_ms)} ms` : "not started"}</span></div>`; }).join("");
   }
 
-  // Emergency has no separate axis engine wired in: the City Brain orchestrator's emergency agent runs it,
-  // so its nav entry and page read the orchestrator (/api/brain, /api/brain/map, /api/brain/timeline).
-  function emergencySituations() {
+  // ------------------------------------------------------------------ the 4 City Brain agents
+  // Every agent runs inside the City Brain orchestrator (brain/run_brain.py), so every agent page reads the same
+  // feeds: /api/brain (status), /api/brain/map (sensors, situations), /api/brain/timeline (decisions), /api/brain/a2a.
+  const AGENT_INFO = {
+    emergency: {
+      name: "Emergency", hue: "var(--emergency)", families: ["water_level", "emergency_call", "seismic"],
+      watches: "Water levels, emergency calls per minute, earthquake sensors and the street cameras (fire and smoke).",
+      does: "Opens or closes flood valves, sends fire, medical and rescue units, and asks Transportation for a green wave so the units get through.",
+      empty: "No incident: the city is calm.",
+    },
+    transportation: {
+      name: "Transportation", hue: "var(--transport)", families: ["traffic_camera"],
+      watches: "The traffic cameras (vehicles per minute at each junction).",
+      does: "Changes the traffic-light plans (green wave, adaptive) and tells the other agents which roads are open.",
+      empty: "Traffic is flowing normally.",
+    },
+    pollution: {
+      name: "Pollution", hue: "var(--air)", families: ["air_quality", "waste_bin"],
+      watches: "Air quality (AQI) in each zone and how full the waste bins are.",
+      does: "Raises air alerts, asks Emergency for fire crews when smoke builds up, and orders a bin emptied or a garbage-truck round.",
+      empty: "The air is clean and the bins are fine.",
+    },
+    energy: {
+      name: "Energy", hue: "var(--energy)", families: ["power_load"],
+      watches: "The load (MW) of each zone's substation.",
+      does: "Sheds load or moves it to the second grid when a substation overloads, never cuts the hospital zone, and calls Emergency on a blackout.",
+      empty: "Every substation is within its limits.",
+    },
+  };
+  const AGENT_ORDER = ["emergency", "transportation", "pollution", "energy"];
+  const brainOn = () => !!S.overview?.links?.brain?.online;
+  function agentSituations(axis) {
     const m = S.cb?.map;
-    if (m && Array.isArray(m.situations)) return m.situations.filter(x => x.axis === "emergency");
-    return (S.cb?.view?.top?.emergency || []).filter(x => x.status !== "resolved");
+    if (m && Array.isArray(m.situations)) return m.situations.filter(x => x.axis === axis);
+    return (S.cb?.view?.top?.[axis] || []).filter(x => x.status !== "resolved");
   }
-  function emergencyNav() {
-    const on = !!S.overview?.links?.brain?.online;
-    const sits = emergencySituations();
+  // connected = the Brain answers and this agent is registered on the A2A bus (it listed its skills)
+  function agentState(axis) {
+    const on = brainOn();
+    const reg = (S.cb?.a2a?.agents || []).find(a => a.axis === axis);
+    const sits = agentSituations(axis);
     const worst = Math.max(-1, ...sits.map(x => sevRank[x.severity] ?? 0));
     const st = !on ? "offline" : worst >= 3 ? "critical" : worst >= 2 ? "alert" : worst >= 1 ? "watch" : "ok";
-    const hl = !on ? "City Brain offline" : sits.length ? `${sits.length} open incident${sits.length > 1 ? "s" : ""}` : "No incident";
-    const current = S.route.view === "emergency" ? ' aria-current="page"' : "";
-    return `<a href="#/emergency"${current}>
-        <span class="hue" style="background:var(--emergency)"></span><span class="label">Emergency</span>
-        <span class="dot ${st}" title="${STATUS_WORD[st]}"></span><span class="sr">${STATUS_WORD[st]}</span>
-        <span class="headline">${esc(hl)}</span></a>`;
+    const n = sits.length, info = AGENT_INFO[axis];
+    const hl = !on ? "City Brain not started" : n ? `${n} open situation${n > 1 ? "s" : ""}` : "Connected · all calm";
+    return { on, reg, sits, st, hl, info };
   }
-  function mountEmergency() {
-    $("title").textContent = "Emergency";
+  function agentNav(axis) {
+    const a = agentState(axis);
+    const current = S.route.view === "agent" && S.route.sub === axis ? ' aria-current="page"' : "";
+    return `<a href="#/agent/${axis}"${current}>
+        <span class="hue" style="background:${a.info.hue}"></span><span class="label">${esc(a.info.name)}</span>
+        <span class="dot ${a.st}" title="${STATUS_WORD[a.st]}"></span><span class="sr">${STATUS_WORD[a.st]}</span>
+        <span class="headline">${esc(a.hl)}</span></a>`;
+  }
+  // the helpers (second opinions) each agent uses, with their live state
+  function agentHelpers(axis) {
+    const st = S.cb?.view?.status || {}, eng = (st.engines || {})[axis], ai = st.ai, vis = st.vision;
+    const tl = S.cb?.tl || [];
+    const h = [];
+    if (eng) h.push([eng.up, `${axis[0].toUpperCase() + axis.slice(1)} engine`, `${eng.algorithm}: ${fmt(eng.readings)} readings checked${eng.last_error ? ` · error: ${eng.last_error}` : ""}`]);
+    if (axis === "emergency" && vis) h.push([vis.on, "YOLOv8 camera vision", vis.on ? `looks for fire and smoke on the street cameras · ${fmt(vis.inferences)} frames read` : `off: ${vis.error || "disabled"}`]);
+    if (axis === "emergency" || axis === "pollution") {
+      const rs = Object.values(S.cb?.map?.routes || {}).filter(r => (r.axis || "emergency") === axis || axis === "emergency");
+      h.push([true, "A* routing", rs.length ? `${rs.length} unit route${rs.length > 1 ? "s" : ""} on the map now (fastest open streets, around floods)` : "plans the route of every unit sent out"]);
+    }
+    if (axis === "transportation") {
+      const q = tl.filter(r => r.axis === "transportation" && /Q-learning/.test(r.summary)).slice(-1)[0];
+      h.push([true, "Q-learning (trained in SUMO)", q ? tlHuman((q.summary.match(/Q-learning[^;]*\)/) || [q.summary])[0]) : "advises a signal plan for each junction when traffic jams"]);
+    }
+    if (ai) h.push([true, "AI second opinion", `${ai.system1}${ai.system2 ? ` + ${ai.system2}` : ""}: can only raise a severity, never sends commands${ai.last_error ? " · Gemini busy right now, the similarity router still answers" : ""}`]);
+    h.push([!!st.guardian?.available, "Guardian check", `every reading is verified before this agent uses it (${st.guardian?.mode || "?"})`]);
+    return h;
+  }
+  const AG_KIND = { decision: "Decided", action: "Command sent", feedback: "Twin answered", ignored: "Not done",
+                    conflict: "Gave way", route: "Route", ai: "AI opinion" };
+  // "Twin applied z1-tc2 green_wave: {'status': 'ok', ...}" -> "z1-tc2 green wave applied (ok)"
+  function plainTwin(s) {
+    return String(s).replace(/Twin applied (.+?):\s*\{.*?'status':\s*'(\w+)'.*\}/, (m0, what, st) => `the city applied ${what.replace(/_/g, " ")} (${st})`);
+  }
+  function agentRowText(r) {
+    let s = tlHuman(String(r.summary || "").replace(/^\[[a-z]+\]\s*/, ""));
+    s = plainTwin(s);
+    if (r.kind === "ai") { s = s.replace(/^AI on \[[a-z]+\]\s*/, ""); if (s.length > 230) s = s.slice(0, 227) + "…"; }
+    return s;
+  }
+  function mountAgent(axis) {
+    const info = AGENT_INFO[axis] || AGENT_INFO.emergency;
+    $("title").textContent = `${info.name} agent`;
     $("content").innerHTML = `
-      <div class="domain-head"><span class="hue" style="background:var(--emergency)"></span><h2 class="title">Emergency</h2><span id="epill"></span><span class="headline" id="ehl"></span></div>
-      <div class="tw-note">Floods, accidents, fires and earthquakes are handled by the City Brain orchestrator's emergency agent (detect, decide, act, explain), refreshed every second. No separate emergency engine is wired into this control center yet.</div>
-      <div class="figures" id="e-fig"></div>
-      <div class="grid-2">
-        <section class="panel"><div class="panel-head"><h2>Open incidents</h2></div><ul class="feed" id="e-sit"></ul></section>
-        <section class="panel"><div class="panel-head"><h2>Dispatches, valves and requests to other axes</h2></div><ul class="feed" id="e-act"></ul></section>
+      <div class="domain-head"><span class="hue" style="background:${info.hue}"></span><h2 class="title">${esc(info.name)} agent</h2><span id="ag-pill"></span><span class="headline" id="ag-hl"></span></div>
+      <div class="ag-conn" id="ag-conn"></div>
+      <div class="ag-about">
+        <section class="panel"><div class="panel-body"><div class="ag-k">What it watches</div><p>${esc(info.watches)}</p></div></section>
+        <section class="panel"><div class="panel-body"><div class="ag-k">What it can do</div><p>${esc(info.does)}</p></div></section>
       </div>
-      <section class="panel"><div class="panel-head"><h2>Emergency sensors</h2><span class="spacer"></span><span class="zb-sum" id="e-sum"></span></div><div id="e-board"></div></section>`;
-    updateEmergency();
+      <div class="figures" id="ag-fig"></div>
+      <div class="grid-2e">
+        <section class="panel"><div class="panel-head"><h2>Open situations</h2></div><ul class="feed" id="ag-sit"></ul></section>
+        <section class="panel"><div class="panel-head"><h2>Latest decisions</h2><span class="spacer"></span><span class="faint">newest first</span></div><ul class="feed" id="ag-dec"></ul></section>
+      </div>
+      <div class="grid-2e">
+        <section class="panel"><div class="panel-head"><h2>Talks with the other agents (A2A)</h2></div><ul class="feed" id="ag-a2a"></ul></section>
+        <section class="panel"><div class="panel-head"><h2>Helpers it uses</h2></div><ul class="ag-help" id="ag-help"></ul></section>
+      </div>
+      <section class="panel"><div class="panel-head"><h2>Its sensors, zone by zone</h2><span class="spacer"></span><span class="zb-sum" id="ag-sum"></span></div><div id="ag-board"></div></section>`;
+    updateAgent(axis);
   }
-  function updateEmergency() {
-    if (!$("e-sit")) return;
-    const on = !!S.overview?.links?.brain?.online, m = S.cb?.map, sits = emergencySituations();
-    const worst = Math.max(-1, ...sits.map(x => sevRank[x.severity] ?? 0));
-    $("epill").innerHTML = pill(!on ? "offline" : worst >= 3 ? "critical" : worst >= 2 ? "alert" : worst >= 1 ? "watch" : "ok");
-    $("ehl").textContent = !on ? "Start the City Brain (start_brain) and this page fills in." : sits.length ? `${sits.length} open incident(s)` : "No incident: the city is calm.";
-    const tl = (S.cb?.tl || []).filter(r => r.axis === "emergency");
-    const acts = tl.filter(r => r.kind === "action");
-    const disp = Object.values(m?.zones || {}).reduce((n, z) => n + (z.dispatches || 0), 0);
-    $("e-fig").innerHTML = figure(sits.length, "open incidents") + figure(acts.filter(r => /dispatch/.test(r.summary)).length, "dispatches sent")
-      + figure(acts.filter(r => /set_valve/.test(r.summary)).length, "valve commands") + figure(disp, "units out in the city (Twin)");
-    const sh = sits.length ? sits.map(x => `<li class="feed-item" data-sit="${esc(x.id)}"><time>${hms(x.updated)}</time><span class="sev ${esc(x.severity)}"></span>
-      <span><b>${esc(x.title)}</b> ${esc(x.status)}${x.source === "mock" ? " · mock" : ""}<br><span class="faint">${esc(x.reason)}</span></span></li>`).join("")
-      : `<li class="feed-empty">${on ? "No open incident." : "The City Brain is offline."}</li>`;
-    if ($("e-sit")._html !== sh) { $("e-sit").innerHTML = sh; $("e-sit")._html = sh; }
-    const rows = tl.filter(r => ["action", "feedback", "conflict", "ignored"].includes(r.kind)
-      || (r.kind === "a2a" && !/road_status/.test(r.summary))).slice(-40).reverse();   // camera checks are frequent: City page
-    const ah = rows.length ? rows.map(r => `<li class="feed-item"><time>${hms(r.ts)}</time><span class="sev ${esc(r.severity)}"></span>
-      <span>${cbSrcTag(r.source)}<b>${esc(r.kind)}</b> ${esc(r.summary)}</span></li>`).join("") : `<li class="feed-empty">No emergency action yet.</li>`;
-    if ($("e-act")._html !== ah) { $("e-act").innerHTML = ah; $("e-act")._html = ah; }
-    const bh = zbBoard(m, ["water_level", "emergency_call", "seismic"]);
-    if ($("e-board")._html !== bh) { $("e-board").innerHTML = bh; $("e-board")._html = bh; }
-    $("e-sum").innerHTML = zbSummary(m);
+  function setHTML(id, html) { const el = $(id); if (el && el._html !== html) { el.innerHTML = html; el._html = html; } }
+  function updateAgent(axis) {
+    if (!$("ag-sit")) return;
+    const a = agentState(axis), info = a.info, m = S.cb?.map;
+    $("ag-pill").innerHTML = pill(a.st);
+    $("ag-hl").textContent = !a.on ? "Start the City Brain (./start_brain.sh) and this page fills in." : a.sits.length ? a.hl : info.empty;
+    const devs = (m?.devices || []).filter(d => info.families.includes(d.family));
+    const okDevs = devs.filter(d => !d.status || d.status === "ok").length;
+    const skills = a.reg ? a.reg.skills.map(s => s.id.replace(/_/g, " ")).join(", ") : "";
+    const chip = (ok, label, detail) => `<div class="ag-chip ${ok ? "ok" : "off"}"><span class="dot ${ok ? "ok" : "offline"}"></span><b>${esc(label)}</b><span>${esc(detail)}</span></div>`;
+    setHTML("ag-conn", chip(a.on, "City Brain", a.on ? "running" : "not started")
+      + chip(a.on && !!a.reg, "Agent", a.reg ? "connected and listening" : "not registered")
+      + chip(a.on && devs.length > 0, "Sensors", devs.length ? `${okDevs} of ${devs.length} reporting` : "none yet")
+      + chip(a.on && !!a.reg, "Other agents can ask it", skills || "nothing"));
+    const tl = (S.cb?.tl || []).filter(r => r.axis === axis);
+    const acts = tl.filter(r => r.kind === "action"), decs = tl.filter(r => r.kind === "decision");
+    const tasks = (S.cb?.a2a?.tasks || []).filter(t => t.from_agent === axis || t.to_agent === axis);
+    $("ag-fig").innerHTML = figure(a.sits.length, "open situations") + figure(decs.length, "decisions")
+      + figure(acts.length, "commands sent to the city") + figure(tasks.length, "messages with other agents");
+    setHTML("ag-sit", a.sits.length ? a.sits.map(x => `<li class="feed-item" data-sit="${esc(x.id)}"><time>${hms(x.updated)}</time><span class="sev ${esc(x.severity)}"></span>
+      <span><b>${esc(x.title)}</b> · ${esc(CB_STATUS[x.status] || x.status)}${x.source === "mock" ? " · mock" : ""}<br><span class="faint">${esc(tlHuman(x.reason))}</span></span></li>`).join("")
+      : `<li class="feed-empty">${a.on ? esc(info.empty) : "The City Brain is not started."}</li>`);
+    const rows = tl.filter(r => AG_KIND[r.kind]).slice(-30).reverse();
+    setHTML("ag-dec", rows.length ? rows.map(r => `<li class="feed-item"><time>${hms(r.ts)}</time><span class="sev ${esc(r.severity)}"></span>
+      <span>${cbSrcTag(r.source)}<b>${esc(AG_KIND[r.kind])}</b> ${esc(agentRowText(r))}</span></li>`).join("")
+      : `<li class="feed-empty">No decision yet. Play a scenario of this axis (City page, Test Book) to see it act.</li>`);
+    const nm = x => esc((AGENT_INFO[x] || { name: x }).name), hueOf = x => (AGENT_INFO[x] || {}).hue || "var(--muted)";
+    setHTML("ag-a2a", tasks.length ? tasks.slice(0, 20).map(t => {
+      const out = t.from_agent === axis, other = out ? t.to_agent : t.from_agent;
+      return `<li class="feed-item"><time>${hms(t.updated)}</time><span class="sev ${t.state === "completed" ? "info" : t.state === "rejected" || t.state === "failed" ? "alert" : "watch"}"></span>
+        <span><b>${out ? "Asked" : "Was asked by"} <span style="color:${hueOf(other)}">${nm(other)}</span></b>: ${esc(t.skill.replace(/_/g, " "))} · ${esc(t.state)}<br><span class="faint">${esc(plainTwin(tlHuman(t.note || t.reason || "")))}</span></span></li>`;
+    }).join("") : `<li class="feed-empty">No message yet. Agents talk when one needs another (a fire needs a green wave, smoke needs fire crews).</li>`);
+    setHTML("ag-help", agentHelpers(axis).map(([ok, n, d]) => `<li><span class="dot ${ok ? "ok" : "offline"}"></span><b>${esc(n)}</b><span class="faint">${esc(d)}</span></li>`).join(""));
+    setHTML("ag-board", zbBoard(m, info.families));
+    $("ag-sum").innerHTML = zbSummary(m);
   }
 
   function setLive() {
@@ -795,12 +889,32 @@
     try { S.agents = await getJSON("/api/agents"); } catch (e) { S.agents = S.agents || {}; }
     return S.agents;
   }
+  // the 4 City Brain agents first (all inside the Brain), then the optional separate engine services and their tools
+  function updateBrainAgents() {
+    const host = $("brain-agents"); if (!host) return;
+    const html = AGENT_ORDER.map(ax => {
+      const a = agentState(ax), c = a.on && a.reg;
+      const tl = (S.cb?.tl || []).filter(r => r.axis === ax && (r.kind === "decision" || r.kind === "action"));
+      const last = tl.slice(-1)[0];
+      const tasks = (S.cb?.a2a?.tasks || []).filter(t => t.from_agent === ax || t.to_agent === ax).length;
+      return `<a class="panel ag-card" href="#/agent/${ax}" style="--hue:${a.info.hue}"><div class="panel-head"><span class="hue" style="background:${a.info.hue}"></span><h2>${esc(a.info.name)}</h2><span class="spacer"></span>${pill(a.st)}</div>
+        <div class="panel-body"><p class="ag-line"><span class="dot ${c ? "ok" : "offline"}"></span>${c ? "Connected to the City Brain" : "Waiting for the City Brain"}</p>
+        <p>${esc(a.info.watches)}</p>
+        <p class="faint">${a.sits.length ? `${a.sits.length} open situation(s)` : esc(a.info.empty)} · ${tasks} A2A message(s)</p>
+        <p class="faint">${last ? `Last: ${esc((t => t.length > 140 ? t.slice(0, 137) + "…" : t)(agentRowText(last)))}` : "No decision yet"}</p></div></a>`;
+    }).join("");
+    if (host._html !== html) { host.innerHTML = html; host._html = html; }
+  }
   function mountAgents() {
-    $("title").textContent = "Agents";
+    $("title").textContent = "All agents";
     $("content").innerHTML = `
-      <section class="situation"><span class="bar"></span><div><p>Three agents, ${"<span id='tool-count'>…</span>"} tools. Each keeps its own safety rules: no tool here can bypass a Guardian.</p></div></section>
+      <section class="situation"><span class="bar"></span><div><p class="ag-intro"><b>Four agents run inside the City Brain</b>: Emergency, Transportation, Pollution and Energy. They all read the same trusted sensors, decide on their own axis, and ask each other for help (A2A). When two want the same thing, the priority is Emergency, then Energy, then Pollution, then Transportation. Click an agent to see what it is doing.</p></div></section>
+      <div class="ag-cards" id="brain-agents"></div>
+      <h3 class="ag-sep">Separate engine services (optional)</h3>
+      <p class="faint">Each axis team can also run its engine as its own web service. They are not needed: the City Brain already runs these engines inside it. ${"<span id='tool-count'>…</span>"} tools are listed when they are started.</p>
       <div class="agent-cards" id="agent-cards"></div>
       <div id="runner"></div>`;
+    updateBrainAgents();
     loadAgents(true).then(a => {
       const n = Object.values(a).reduce((s, x) => s + (x.tools || []).length, 0);
       $("tool-count").textContent = n;
@@ -2044,17 +2158,18 @@
   }
   async function pollBrain(view, tick) {
     const jobs = [getJSON("/api/brain").then(v => { S.cb.view = v; })];
-    const live = view === "city" || view === "overview" || view === "emergency" || (DOMAINS[view] && S.route.sub === "twin");
+    const live = view === "city" || view === "overview" || view === "agent" || view === "agents" || (DOMAINS[view] && S.route.sub === "twin");
     if (live || tick % 3 === 0) jobs.push(getJSON("/api/brain/map").then(v => { S.cb.map = v; }));
-    if (view === "city" || view === "emergency" || (DOMAINS[view] && S.route.sub === "twin")) {
+    if (view === "city" || view === "agent" || view === "agents" || (DOMAINS[view] && S.route.sub === "twin")) {
       jobs.push(getJSON(`/api/brain/timeline?after=${S.cb.tlLast}`).then(v => {
         if (v.last < S.cb.tlLast) S.cb.tl = [];
         S.cb.tl = S.cb.tl.concat(v.items.filter(r => r.seq > S.cb.tlLast)).slice(-3000); S.cb.tlLast = v.last;
       }));
       if (tick % 3 === 0 || !S.cb.scen) jobs.push(getJSON("/api/brain/scenarios").then(v => { S.cb.scen = v; }));
-      if (view === "city") jobs.push(getJSON("/api/brain/a2a").then(v => { S.cb.a2a = v; }));
-      if (view === "city") jobs.push(getJSON("/api/brain/story").then(v => { S.cb.story = v; }).catch(() => {}));
     }
+    // the agents' A2A cards: every page shows whether the 4 agents are connected (side bar)
+    if (view === "city" || view === "agent" || view === "agents" || tick % 5 === 0 || !S.cb.a2a) jobs.push(getJSON("/api/brain/a2a").then(v => { S.cb.a2a = v; }));
+    if (view === "city") jobs.push(getJSON("/api/brain/story").then(v => { S.cb.story = v; }).catch(() => {}));
     await Promise.allSettled(jobs);
     renderBadge(); renderTop();
   }
@@ -2097,7 +2212,7 @@
     const { view, sub } = S.route;
     if (view === "overview") mountOverview();
     else if (view === "city") mountCity();
-    else if (view === "emergency") mountEmergency();
+    else if (view === "agent") mountAgent(sub);
     else if (DOMAINS[view]) mountDomain(view, sub);
     else if (view === "agents") mountAgents();
     else if (view === "log") mountLog();
@@ -2108,7 +2223,8 @@
     const { view, sub } = S.route;
     if (view === "overview") { updateOverview(); renderScen(); updateLiveStrip(); }
     if (view === "city") updateCity();
-    if (view === "emergency") updateEmergency();
+    if (view === "agent") updateAgent(sub);
+    if (view === "agents") updateBrainAgents();
     if (DOMAINS[view]) {
       updateDomainHead(view);
       if (sub === "live") ({ waste: updateWaste, air: updateAir, energy: updateEnergy, transport: updateTransport })[view]();

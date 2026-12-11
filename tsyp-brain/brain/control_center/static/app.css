@@ -873,3 +873,31 @@ pre.result {
 .scen-why { font-weight: 500; color: var(--text); }
 .cb-book-col.best { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; align-items: start; margin-bottom: 10px; }
 .cb-book-col.best > h3, .cb-book-col.best > .scen-axis-run { grid-column: 1 / -1; }
+
+/* ---- City Brain agent pages (one per axis) */
+.ag-conn { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ag-chip { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, rgba(127,127,127,.25)); background: var(--surface, transparent); }
+.ag-chip span:last-child { grid-column: 2; color: var(--text-2); font-size: 12.5px; }
+.ag-chip.ok { border-color: color-mix(in srgb, #199e70 55%, transparent); }
+.ag-chip.off { opacity: .75; }
+.ag-about { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.ag-about p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.45; }
+.ag-k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.ag-help { list-style: none; margin: 0; padding: 6px 14px 12px; display: grid; gap: 10px; }
+.ag-help li { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; }
+.ag-help li .faint { grid-column: 2; font-size: 12.5px; }
+.ag-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.ag-card { display: block; color: inherit; text-decoration: none; border-top: 3px solid var(--hue); }
+.ag-card:hover { outline: 1px solid var(--hue); }
+.ag-card .panel-head .hue { width: 4px; height: 18px; border-radius: 2px; margin-right: 8px; }
+.ag-card p { margin: 0 0 8px; font-size: 13px; }
+.ag-line { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.ag-sep { margin: 26px 0 4px; font-size: 15px; color: var(--text-2); }
+.nav-more summary { cursor: pointer; list-style: none; }
+.nav-more summary::before { content: "▸ "; }
+.nav-more[open] summary::before { content: "▾ "; }
+.links-sub { margin-top: 8px; font-size: 11px; color: var(--text-2); text-transform: uppercase; letter-spacing: .05em; }
+@media (max-width: 1100px) { .ag-conn, .ag-cards { grid-template-columns: 1fr 1fr; } .ag-about { grid-template-columns: 1fr; } }
+.situation p.ag-intro { font: 400 15.5px/1.5 var(--f-body, inherit); max-width: 110ch; }
+#ag-dec, #ag-a2a, #ag-sit { max-height: 560px; overflow-y: auto; }
+.feed li.feed-empty { display: block; }
