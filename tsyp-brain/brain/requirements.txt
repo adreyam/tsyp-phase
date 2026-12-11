@@ -5,3 +5,8 @@ pytest
 confluent-kafka>=2.6     # source: live - readings on twin.sensors, verdicts on guardian.verdicts, out on brain.decisions
 mcp>=2.3                 # source: live - commands and queries to the Twin over MCP (the Twin uses mcp>=2.3.0 too)
 uvicorn                  # tests only: a real MCP server in front of the mock Twin
+onnxruntime>=1.18        # camera vision: the team's YOLOv8 fire/smoke model (brain/mocks/cctv/best.onnx) on CPU
+numpy
+pillow
+# optional, only to retrain the signal plans in SUMO (brain/tools/train_signals_sumo.py): eclipse-sumo traci sumolib
+# optional, to run best.pt directly instead of the ONNX copy: ultralytics (pulls torch)

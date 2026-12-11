@@ -1,0 +1,46 @@
+SY03  An actuator channel fails
+================================================================================================================
+RESULT  PASS   2/2 checks passed   source: mock   simulated: 500.0 s   zones: the whole city
+
+The Brain's actuator channel fails while z3-pl1 overloads.
+
+EXPECTED
+  brain: The shed is refused on the channel; the refusal is logged and published as a 'refused' decision.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: the whole city)
+  t=    10 s  TRIGGER    every command fails on the actuator channel
+  t=    60 s  TRIGGER    grid overload in zone-3 (intensity 1.5, for 400 s)
+  t=    94 s  DECISION   [energy] Substation overload in zone-3: new alert situation
+                       why: z3-pl1 at 107.8 MW and rising: energy engine: 115 MW in 45 s, P(overload) 0.76,
+                         above 114 MW (blackout risk)
+                       → z3-pl1 → shed                              Twin: refused: z3-pl1 did not answer
+                         (actuator channel fault injected by the Test Book)
+  t=   228 s  OVER       Substation overload in zone-3 is over
+                       why: z3-pl1 back to 87 MW (below 90 MW) on shed
+                       → z3-pl1 → grid a                            Twin: refused: z3-pl1 did not answer
+                         (actuator channel fault injected by the Test Book)
+  t=   240 s  ASKS       emergency asks transportation: road status (zone-3)
+                       why: z3-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-3 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-3 below 50% of its normal flow
+                       asked 4 times in all, the last at t=452 s, same answer
+  t=   240 s  WATCHING   [emergency] Emergency calls in zone-3: watching, no command
+                       why: 6 calls/min in zone-3 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-3 below 50% of its normal flow): no dispatch without camera evidence
+  (AI System 1 read 2 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (2/2 passed)
+  ✓  The Twin refused a command and the Brain logged it
+       seen: Twin refused z3-pl1 shed: z3-pl1 did not answer (actuator channel fault injected by the Test Book)
+  ✓  A decision record switch grid refused
+       seen: brain.decisions refused: switch_grid z3-pl1 {"target_state": "shed"}
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:08:08Z event=event_escalated event_id=ev-001 action=escalated to=blackout
+  ts=2026-10-17T12:12:39Z event=event_resolved event_id=ev-001 type=grid_overload zone_id=zone-3
+    resolved_by=expired
+
+BY AXIS
+  energy           2 decision(s),   2 command(s),  2 refused
+
+Full record (every reading, verdict and answer, one JSON per line): SY03-20261211-164548.jsonl

@@ -1,0 +1,25 @@
+{
+  "id": "EM06",
+  "name": "Smoke on a street camera only: watch, no dispatch (YOLOv8)",
+  "axis": "emergency",
+  "layers": ["City Brain"],
+  "description": "The street camera of zone-3 (North Industrial Park, z3-cam1, Brain-only mock camera) shows smoke for five minutes (a smoke machine, a steam vent) but no flame, and no air sensor of the zone rises. Then the street is clear again.",
+  "expected": {
+    "twin": "Nothing happens in the city: no fire event, normal AQI.",
+    "guardian": "Every reading trusted.",
+    "brain": "YOLOv8 sees smoke but no flame on two scans in a row: a watched situation 'Smoke on camera in zone-3', no dispatch on smoke alone. It closes once the camera is clear on two scans."
+  },
+  "duration_s": 480,
+  "modes": ["mock"],
+  "zones": ["zone-3"],
+  "steps": [
+    {"at": 60, "do": "camera_scene", "zone_id": "zone-3", "scene": "smoke"},
+    {"at": 360, "do": "camera_scene", "zone_id": "zone-3", "scene": "clear"}
+  ],
+  "checks": [
+    {"expect": "situation", "axis": "emergency", "kind": "camera_smoke"},
+    {"expect": "record", "kind": "decision", "contains": "no dispatch on smoke alone"},
+    {"expect": "record", "kind": "situation", "contains": "Closed [emergency] Smoke on camera in zone-3"},
+    {"expect": "no_twin", "tool": "dispatch", "zone": "zone-3"}
+  ]
+}

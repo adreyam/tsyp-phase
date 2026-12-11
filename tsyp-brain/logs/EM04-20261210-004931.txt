@@ -1,0 +1,353 @@
+EM04  Several fires at once, two fire crews (mock city)
+====================================================================================================
+Result: PASS   source: mock   simulated: 1200.0 s
+
+Three fires start together: zone-6 (South Logistics Hub), zone-1 (Downtown Financial, dense) and zone-5
+  (Central University & Med, the hospital). The mock city has only 2 fire crews, each busy 240 s after a
+  dispatch.
+
+EXPECTED
+  twin: The three zones' AQI climbs (smoke). Each crew puts its fire out 180 s after it arrives and is free
+    again 240 s after the dispatch.
+  guardian: Every reading trusted.
+  brain: Pollution asks emergency for fire crews in each zone. Emergency gathers the requests for 60 s, ranks
+    them by risk (hospital zone +100, then zone density, then smoke) and sends the 2 crews to zone-5 and
+    zone-1. zone-6 waits, logged with its rank, and gets the first crew that comes back.
+
+CHECKS
+  [ok] twin tool dispatch zone zone-5 state fire -> Twin received dispatch zone-5 fire (executed True)
+  [ok] twin tool dispatch zone zone-1 state fire -> Twin received dispatch zone-1 fire (executed True)
+  [ok] twin tool dispatch zone zone-6 state fire -> Twin received dispatch zone-6 fire (executed True)
+  [ok] before first {'tool': 'dispatch', 'zone': 'zone-5', 'state': 'fire'} then {'tool': 'dispatch', 'zone':
+    'zone-6', 'state': 'fire'} -> command #1 (tool dispatch zone zone-5 state fire) then #7 (tool dispatch
+    zone zone-6 state fire)
+  [ok] before first {'tool': 'dispatch', 'zone': 'zone-1', 'state': 'fire'} then {'tool': 'dispatch', 'zone':
+    'zone-6', 'state': 'fire'} -> command #2 (tool dispatch zone zone-1 state fire) then #7 (tool dispatch
+    zone zone-6 state fire)
+  [ok] situation axis emergency kind fire_queued -> Opened [emergency] Fire in zone-6 waiting for a crew
+    (alert)
+  [ok] no_twin tool dispatch state fire executed False -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-1 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-5 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 10 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 14 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 13 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 7 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 8 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [pollution] Air quality in zone-1 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  situation Opened [pollution] Air quality in zone-5 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 8 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 7 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [pollution] Air quality in zone-6 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 8 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 16 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 13 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 8 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 10 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 7 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 13 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 16 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A pollution → emergency: dispatch_unit (zone zone-1) because z1-aq1 AQI 150 above 150 and still
+    rising for 3 readings: smoke from a fire in zone-1
+  situation Updated [pollution] Air quality in zone-1 (active, alert)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A pollution → emergency: dispatch_unit (zone zone-5) because z5-aq1 AQI 150 above 150 and still
+    rising for 3 readings: smoke from a fire in zone-5
+  situation Updated [pollution] Air quality in zone-5 (active, alert)
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: green_wave (zone zone-5) because fire responders on their way to
+    zone-5: keep its roads flowing
+  a2a       A2A emergency → transportation: green_wave (zone zone-1) because fire responders on their way to
+    zone-1: keep its roads flowing
+  situation Opened [emergency] Fire in zone-5 (critical)
+  decision  [emergency] Fire in zone-5: pollution asks (A2A): z5-aq1 AQI 150 above 150 and still rising for 3
+    readings: smoke from a fire in zone-5; rank 1 of 2 (score 195: hospital zone (protected) +100, density 80,
+    smoke AQI 152 +15)
+  situation Opened [emergency] Fire in zone-1 (critical)
+  decision  [emergency] Fire in zone-1: pollution asks (A2A): z1-aq1 AQI 150 above 150 and still rising for 3
+    readings: smoke from a fire in zone-1; rank 2 of 2 (score 106: density 90, smoke AQI 157 +16)
+  situation Opened [transportation] Green wave in zone-5 (info)
+  decision  [transportation] Green wave in zone-5: emergency asks (A2A): fire responders on their way to
+    zone-5: keep its roads flowing
+  situation Opened [transportation] Green wave in zone-1 (info)
+  decision  [transportation] Green wave in zone-1: emergency asks (A2A): fire responders on their way to
+    zone-1: keep its roads flowing
+  action    [emergency] dispatch: zone-5 fire because pollution asks (A2A): z5-aq1 AQI 150 above 150 and still
+    rising for 3 readings: smoke from a fire in zone-5; rank 1 of 2 (score 195: hospital zone (protected)
+    +100, density 80, smoke AQI 152 +15): send fire responders to zone-5
+  a2a       A2A emergency → pollution: dispatch_unit completed: Twin applied zone-5 fire: {'status': 'ok',
+    'dispatch_id': 'disp-000004', 'zone_id': 'zone-5'}
+  action    [emergency] dispatch: zone-1 fire because pollution asks (A2A): z1-aq1 AQI 150 above 150 and still
+    rising for 3 readings: smoke from a fire in zone-1; rank 2 of 2 (score 106: density 90, smoke AQI 157
+    +16): send fire responders to zone-1
+  a2a       A2A emergency → pollution: dispatch_unit completed: Twin applied zone-1 fire: {'status': 'ok',
+    'dispatch_id': 'disp-000005', 'zone_id': 'zone-1'}
+  action    [transportation] set_signal_plan: z5-tc1 green_wave because fire responders on their way to
+    zone-5: keep its roads flowing: green wave at z5-tc1
+  a2a       A2A transportation → emergency: green_wave completed: Twin applied z5-tc1 green_wave: {'status':
+    'ok', 'device_id': 'z5-tc1', 'signal_plan': 'green_wave'}
+  action    [transportation] set_signal_plan: z5-tc2 green_wave because fire responders on their way to
+    zone-5: keep its roads flowing: green wave at z5-tc2
+  action    [transportation] set_signal_plan: z1-tc1 green_wave because fire responders on their way to
+    zone-1: keep its roads flowing: green wave at z1-tc1
+  a2a       A2A transportation → emergency: green_wave completed: Twin applied z1-tc1 green_wave: {'status':
+    'ok', 'device_id': 'z1-tc1', 'signal_plan': 'green_wave'}
+  action    [transportation] set_signal_plan: z1-tc2 green_wave because fire responders on their way to
+    zone-1: keep its roads flowing: green wave at z1-tc2
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 12 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A pollution → emergency: dispatch_unit (zone zone-6) because z6-aq1 AQI 151 above 150 and still
+    rising for 3 readings: smoke from a fire in zone-6
+  situation Updated [pollution] Air quality in zone-6 (active, alert)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 7 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 7 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  situation Opened [emergency] Fire in zone-6 waiting for a crew (alert)
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 8 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 13 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Updated [pollution] Air quality in zone-5 (active, watch)
+  situation Updated [pollution] Air quality in zone-1 (active, watch)
+  a2a       A2A emergency → transportation: green_wave (zone zone-6) because fire responders on their way to
+    zone-6: keep its roads flowing
+  situation Closed [emergency] Fire in zone-6 waiting for a crew (resolved, alert)
+  decision  [emergency] Fire in zone-6 waiting for a crew: a fire crew is free: zone-6 now gets it (rank 1 of
+    1 (score 46: density 30, smoke AQI 162 +16)) -> situation closed
+  situation Opened [emergency] Fire in zone-6 (critical)
+  decision  [emergency] Fire in zone-6: pollution asks (A2A): z6-aq1 AQI 151 above 150 and still rising for 3
+    readings: smoke from a fire in zone-6; rank 1 of 1 (score 46: density 30, smoke AQI 162 +16)
+  situation Opened [transportation] Green wave in zone-6 (info)
+  decision  [transportation] Green wave in zone-6: emergency asks (A2A): fire responders on their way to
+    zone-6: keep its roads flowing
+  action    [emergency] dispatch: zone-6 fire because pollution asks (A2A): z6-aq1 AQI 151 above 150 and still
+    rising for 3 readings: smoke from a fire in zone-6; rank 1 of 1 (score 46: density 30, smoke AQI 162 +16):
+    send fire responders to zone-6
+  a2a       A2A emergency → pollution: dispatch_unit completed: Twin applied zone-6 fire: {'status': 'ok',
+    'dispatch_id': 'disp-000006', 'zone_id': 'zone-6'}
+  action    [transportation] set_signal_plan: z6-tc1 green_wave because fire responders on their way to
+    zone-6: keep its roads flowing: green wave at z6-tc1
+  a2a       A2A transportation → emergency: green_wave completed: Twin applied z6-tc1 green_wave: {'status':
+    'ok', 'device_id': 'z6-tc1', 'signal_plan': 'green_wave'}
+  action    [transportation] set_signal_plan: z6-tc2 green_wave because fire responders on their way to
+    zone-6: keep its roads flowing: green wave at z6-tc2
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 15 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Closed [pollution] Air quality in zone-5 (resolved, watch)
+  decision  [pollution] Air quality in zone-5: z5-aq1 AQI 99 (watch -> info; levels 100/150/200) -> situation
+    closed
+  situation Closed [pollution] Air quality in zone-1 (resolved, watch)
+  decision  [pollution] Air quality in zone-1: z1-aq1 AQI 99 (watch -> info; levels 100/150/200) -> situation
+    closed
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Updated [pollution] Air quality in zone-6 (active, watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:16:00Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-5 dispatch_id=disp-000004
+  ts=2026-10-17T12:16:00Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-1 dispatch_id=disp-000005
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z5-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:16:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z1-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:18:59Z event=event_resolved event_id=ev-002 type=fire zone_id=zone-1
+    resolved_by=dispatch:disp-000005
+  ts=2026-10-17T12:18:59Z event=event_resolved event_id=ev-003 type=fire zone_id=zone-5
+    resolved_by=dispatch:disp-000004
+  ts=2026-10-17T12:20:00Z event=command tool=dispatch caller=brain executed=True incident_type=fire
+    zone_id=zone-6 dispatch_id=disp-000006
+  ts=2026-10-17T12:20:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z6-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:20:00Z event=command tool=set_signal_plan caller=brain executed=True device_id=z6-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:22:59Z event=event_resolved event_id=ev-001 type=fire zone_id=zone-6
+    resolved_by=dispatch:disp-000006
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency       55 decision(s),   3 command(s),  0 refused
+  pollution       11 decision(s),   0 command(s),  0 refused
+  transportation   3 decision(s),   6 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): EM04-20261210-004931.jsonl

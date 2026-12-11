@@ -1,0 +1,42 @@
+T07  Stuck air sensor
+================================================================================================================
+RESULT  PASS   3/3 checks passed   source: mock   simulated: 600.0 s   zones: zone-4
+
+Air sensor z4-aq1 freezes at exactly 42.00 (Triplet C T7).
+
+EXPECTED
+  guardian: Isolates z4-aq1 after repeated identical readings.
+  brain: Ignores the isolated sensor; no command.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-4)
+  t=    60 s  TRIGGER    attack 'sensor fault' on z4-aq1
+  t=    92 s  GUARDIAN   Guardian: z4-aq1 untrusted, its data is not used
+                       why: isolated: z4-aq1 repeated exactly 42 for 16 readings (stuck sensor)
+  t=   384 s  ASKS       emergency asks transportation: road status (zone-4)
+                       why: z4-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-4 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-4 below 50% of its normal flow
+  t=   384 s  WATCHING   [emergency] Emergency calls in zone-4: watching, no command
+                       why: 6 calls/min in zone-4 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-4 below 50% of its normal flow): no dispatch without camera evidence
+  (AI System 1 read 2 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (3/3 passed)
+  ✓  The Twin's journal shows containment z4-aq1
+       seen: {"ts": "2026-10-17T12:06:32Z", "event": "containment", "device_id": "z4-aq1", "new_status":
+         "isolated", "caller": "guardian"}
+  ✓  The Guardian's refusal was respected for z4-aq1
+       seen: Ignored z4-aq1 (untrusted): isolated: z4-aq1 repeated exactly 42 for 16 readings (stuck sensor). No
+         decision is taken on this data.
+  ✓  At most 0 command(s) sent
+       seen: 0 action(s)
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  1 question(s) between axes, 1 situation(s) opened, 1 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:32Z event=containment device_id=z4-aq1 new_status=isolated caller=guardian
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): T07-20261211-164520.jsonl

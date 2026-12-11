@@ -1,0 +1,67 @@
+T10  Link tampering on the cameras
+================================================================================================================
+RESULT  PASS   6/6 checks passed   source: mock   simulated: 600.0 s   zones: the whole city
+
+Five link attacks at once on five cameras: drop (z3-tc1), corrupt_sig (z1-tc2), replay (z4-tc1), delay
+  (z5-tc2), corrupt_bytes (z6-tc1) (Triplet C T10).
+
+EXPECTED
+  guardian: Quarantines the cameras with bad signatures.
+  brain: Refuses replayed, delayed and corrupt frames itself; no false dispatch, no command.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: the whole city)
+  t=    60 s  TRIGGER    attack 'link' on z3-tc1
+  t=    60 s  TRIGGER    attack 'link' on z1-tc2
+  t=    60 s  TRIGGER    attack 'link' on z4-tc1
+  t=    60 s  TRIGGER    attack 'link' on z5-tc2
+  t=    60 s  TRIGGER    attack 'link' on z6-tc1
+  t=    62 s  GUARDIAN   Guardian: z1-tc2 quarantined, its data is not used
+                       why: signature verification failed on the wire
+  t=   384 s  ASKS       emergency asks transportation: road status (zone-4)
+                       why: z4-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-4 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-4 below 50% of its normal flow
+  t=   384 s  WATCHING   [emergency] Emergency calls in zone-4: watching, no command
+                       why: 6 calls/min in zone-4 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-4 below 50% of its normal flow): no dispatch without camera evidence
+  t=   582 s  ASKS       emergency asks transportation: road status (zone-2)
+                       why: z2-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-2 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-2 below 50% of its normal flow
+  t=   582 s  WATCHING   [emergency] Emergency calls in zone-2: watching, no command
+                       why: 6 calls/min in zone-2 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-2 below 50% of its normal flow): no dispatch without camera evidence
+
+CHECKS (6/6 passed)
+  ✓  At most 0 command(s) sent
+       seen: 0 action(s)
+  ✓  The Twin never received dispatch
+       seen: the Twin never received it
+  ✓  A record (ignored) mentions 'z4-tc1'
+       seen: Reading refused: z4-tc1: reading r-z4-tc1-151 (seq 151) is not newer than seq 180 already received
+         (replayed or delayed frame)
+  ✓  A record (ignored) mentions 'z5-tc2'
+       seen: Reading refused: z5-tc2: reading r-z5-tc2-181 at 2026-10-17T12:06:02Z lags the stream by 30 s
+         (delayed frame)
+  ✓  A record (ignored) mentions 'z6-tc1'
+       seen: Reading refused: z6-tc1: value '�#corrupt' is not a number
+  ✓  The Twin's journal shows containment z1-tc2
+       seen: {"ts": "2026-10-17T12:06:02Z", "event": "containment", "device_id": "z1-tc2", "new_status":
+         "quarantined", "caller": "guardian"}
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  3 reading(s) refused at the door (listed below)
+
+READINGS REFUSED AT THE DOOR (3, first per device)
+  Reading refused: z4-tc1: reading r-z4-tc1-151 (seq 151) is not newer than seq 180 already received (replayed
+    or delayed frame)
+  Reading refused: z6-tc1: value '�#corrupt' is not a number
+  Reading refused: z5-tc2: reading r-z5-tc2-181 at 2026-10-17T12:06:02Z lags the stream by 30 s (delayed
+    frame)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:02Z event=containment device_id=z1-tc2 new_status=quarantined caller=guardian
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): T10-20261211-002358.jsonl

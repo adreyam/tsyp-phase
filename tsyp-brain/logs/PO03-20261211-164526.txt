@@ -1,0 +1,48 @@
+PO03  Garbage truck round (phase-1 mock city)
+================================================================================================================
+RESULT  PASS   4/4 checks passed   source: mock   simulated: 1200.0 s   zones: zone-6
+
+Phase-1 scenario brought back on the mock Twin's waste bins: both bins of zone-6 (South Logistics Hub) fill up
+  together.
+
+EXPECTED
+  twin: z6-bn1 and z6-bn2 climb past 75 %; the garbage truck reaches them 120 s after the dispatch and empties
+    them.
+  brain: Pollution: 2 bins of zone-6 at 75 % or more: one garbage-truck round, dispatch(waste_collection,
+    zone-6), instead of emptying the bins one by one.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-6)
+  t=    30 s  TRIGGER    bin fill in zone-6 (intensity 2, for 1200 s)
+  t=   454 s  DECISION   [pollution] Bins of zone-6: new watch situation
+                       why: 2 bins of zone-6 at 75 % or more (z6-bn1 75 %, z6-bn2 77 %): one garbage-truck round
+                         for the zone
+                       → dispatch waste collection to zone-6        Twin: done
+  t=   454 s  ROUTE      garbage truck from Waste Depot to zone-6: 2 crossings, 100 m, about 12 s (A*)
+  t=   574 s  OVER       Bins of zone-6 is over
+                       why: bins of zone-6 emptied (z6-bn1 3 %, z6-bn2 3 %)
+  (AI System 1 read 3 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (4/4 passed)
+  ✓  A situation was opened pollution bins
+       seen: Opened [pollution] Bins of zone-6 (watch)
+  ✓  The Twin received dispatch zone-6 waste collection
+       seen: Twin received dispatch zone-6 waste_collection (executed True)
+  ✓  The Twin's journal shows truck_round zone-6
+       seen: {"ts": "2026-10-17T12:14:33Z", "event": "truck_round", "zone_id": "zone-6", "dispatch_id":
+         "disp-000002", "emptied": ["z6-bn1", "z6-bn2"]}
+  ✓  The Twin never received empty bin
+       seen: the Twin never received it
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  3 question(s) between axes, 2 situation(s) opened, 2 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:12:34Z event=command tool=dispatch caller=brain executed=True
+    incident_type=waste_collection zone_id=zone-6 dispatch_id=disp-000002
+  ts=2026-10-17T12:14:33Z event=event_resolved event_id=ev-001 type=bin_fill zone_id=zone-6
+    resolved_by=dispatch:disp-000002
+
+BY AXIS
+  pollution        2 decision(s),   1 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): PO03-20261211-164526.jsonl

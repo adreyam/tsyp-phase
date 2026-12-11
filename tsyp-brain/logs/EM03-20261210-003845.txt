@@ -1,0 +1,137 @@
+EM03  Earthquake M6.5 (phase-1 mock city)
+====================================================================================================
+Result: PASS   source: mock   simulated: 600.0 s
+
+Phase-1 scenario brought back on the mock Twin's phase-1 extension (seismic stations zN-ss1): an M6.5
+  earthquake with its epicentre in zone-3. The whole city feels it (MMI about 5 to 5.6), zone-3 shakes hard
+  (MMI about 6.7).
+
+EXPECTED
+  twin: Every seismic station rises: zone-3 above MMI 6, the other zones between 5 and 6; emergency calls rise
+    with the shaking.
+  guardian: Every station trusted (values inside their physical range).
+  brain: Emergency: zone-3 at MMI 6 or more for 2 readings, confirmed by at least 2 stations:
+    dispatch(earthquake, zone-3) and a green wave for the rescue teams (A2A to transportation). No rescue
+    dispatch for the zones that only felt it.
+
+CHECKS
+  [ok] twin tool dispatch zone zone-3 state earthquake -> Twin received dispatch zone-3 earthquake (executed
+    True)
+  [ok] situation axis emergency kind earthquake -> Opened [emergency] Earthquake in zone-3 (critical)
+  [ok] record kind a2a contains green_wave -> A2A emergency → transportation: green_wave (zone zone-3) because
+    earthquake responders on their way to zone-3: keep its roads flowing
+  [ok] no_twin tool dispatch zone zone-1 state earthquake -> the Twin never received it
+  [ok] no_twin tool dispatch zone zone-6 state earthquake -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: green_wave (zone zone-3) because earthquake responders on their
+    way to zone-3: keep its roads flowing
+  situation Opened [emergency] Earthquake in zone-3 (critical)
+  decision  [emergency] Earthquake in zone-3: z3-ss1 at MMI 6.4 (dispatch level 6) for 2 readings, confirmed
+    by 6 stations (z3-ss1 MMI 6.4, z5-ss1 MMI 5.3, z1-ss1 MMI 5.2, z4-ss1 MMI 5.0); strongest z3-ss1
+  situation Opened [transportation] Green wave in zone-3 (info)
+  decision  [transportation] Green wave in zone-3: emergency asks (A2A): earthquake responders on their way to
+    zone-3: keep its roads flowing
+  action    [emergency] dispatch: zone-3 earthquake because z3-ss1 at MMI 6.4 (dispatch level 6) for 2
+    readings, confirmed by 6 stations (z3-ss1 MMI 6.4, z5-ss1 MMI 5.3, z1-ss1 MMI 5.2, z4-ss1 MMI 5.0);
+    strongest z3-ss1: send earthquake responders to zone-3
+  action    [transportation] set_signal_plan: z3-tc1 green_wave because earthquake responders on their way to
+    zone-3: keep its roads flowing: green wave at z3-tc1
+  a2a       A2A transportation → emergency: green_wave completed: Twin applied z3-tc1 green_wave: {'status':
+    'ok', 'device_id': 'z3-tc1', 'signal_plan': 'green_wave'}
+  action    [transportation] set_signal_plan: z3-tc2 green_wave because earthquake responders on their way to
+    zone-3: keep its roads flowing: green wave at z3-tc2
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-1 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-2 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-5 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-2) because z2-ec1 reports 10 emergency
+    calls/min (threshold 6): is a camera of zone-2 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-2 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 9 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 12 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: end_green_wave (zone zone-3) because earthquake in zone-3 over
+  a2a       A2A transportation → emergency: end_green_wave completed: zone-3 signals back to normal
+  situation Closed [emergency] Earthquake in zone-3 (resolved, critical)
+  decision  [emergency] Earthquake in zone-3: z3-ss1 back to MMI 3.0 (below 4): the shaking is over ->
+    situation closed
+  situation Closed [transportation] Green wave in zone-3 (resolved, info)
+  decision  [transportation] Green wave in zone-3: emergency: earthquake in zone-3 over
+  action    [transportation] set_signal_plan: z3-tc1 normal because earthquake in zone-3 over: z3-tc1 back to
+    its normal plan
+  action    [transportation] set_signal_plan: z3-tc2 normal because earthquake in zone-3 over: z3-tc2 back to
+    its normal plan
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 11 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-5) because z5-ec1 reports 7 emergency
+    calls/min (threshold 6): is a camera of zone-5 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-5 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-1) because z1-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-1 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-1 below 50% of
+    its normal flow
+  a2a       A2A emergency → transportation: road_status (zone zone-6) because z6-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-6 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-6 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-6 (watch)
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:06:12Z event=command tool=dispatch caller=brain executed=True incident_type=earthquake
+    zone_id=zone-3 dispatch_id=disp-000002
+  ts=2026-10-17T12:06:12Z event=command tool=set_signal_plan caller=brain executed=True device_id=z3-tc1
+    target_state=green_wave
+  ts=2026-10-17T12:06:12Z event=command tool=set_signal_plan caller=brain executed=True device_id=z3-tc2
+    target_state=green_wave
+  ts=2026-10-17T12:08:16Z event=command tool=set_signal_plan caller=brain executed=True device_id=z3-tc1
+    target_state=normal
+  ts=2026-10-17T12:08:16Z event=command tool=set_signal_plan caller=brain executed=True device_id=z3-tc2
+    target_state=normal
+  ts=2026-10-17T12:08:59Z event=event_resolved event_id=ev-001 type=earthquake zone_id=zone-3
+    resolved_by=expired
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency       16 decision(s),   1 command(s),  0 refused
+  transportation   2 decision(s),   4 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): EM03-20261210-003845.jsonl

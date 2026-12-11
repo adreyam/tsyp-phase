@@ -1,0 +1,110 @@
+CF01  Conflicting goals: closed flooded road vs green wave (mock city)
+================================================================================================================
+RESULT  PASS   7/7 checks passed   source: mock   simulated: 2400.0 s   zones: zone-2
+
+A storm floods zone-2 (the port): emergency opens the valves and closes the zone's roads (all red). Then the
+  evening rush reaches zone-2 and the queue in front of the closed roads looks like a jam to transportation,
+  which wants a green wave on the same cameras.
+
+EXPECTED
+  twin: zone-2 water rises past 7 m; the rush pushes z2-tc1/tc2 above 140 veh/min (the queue in front of the
+    closed road).
+  brain: Emergency: valves open and z2-tc1/tc2 all red. Transportation asks for green_wave on them: refused,
+    and the conflict is logged with the rule that decides it (axis priority emergency > energy > pollution >
+    transportation): safety wins over traffic flow. The cameras stay all red. The closed roads' low traffic is
+    not taken for a crash: no medical dispatch.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-2)
+  t=    60 s  TRIGGER    rain storm in zone-2 (intensity 3, for 1800 s)
+  t=  1112 s  DECISION   [emergency] Flood in zone-2: new alert situation
+                       why: both water sensors of zone-2 above 7 m and rising for 3 readings (z2-wl1 7.30 m,
+                         z2-wl2 7.01 m, 0.29 m apart); emergency engine: flood risk normal (index 0.25)
+                       → z2-wl1 → open                              Twin: done
+                       → z2-wl2 → open                              Twin: done
+                       → z2-tc1 → all red                           Twin: done
+                       → z2-tc2 → all red                           Twin: done
+  t=  1300 s  TRIGGER    rush hour in zone-2 (intensity 1, for 600 s)
+  t=  1366 s  DECISION   [transportation] Traffic jam at z2-tc1: new watch situation
+                       why: z2-tc1 above 140 veh/min for 3 readings (143 veh/min); Q-learning: no advice, z2-tc1
+                         is on all_red (closed by the Brain for another situation)
+  t=  1366 s  CONFLICT   [transportation] transportation wanted z2-tc1 → green wave: not sent
+                       why: z2-tc1 is held by emergency for its active situation 'Flood in zone-2'
+                       rule: axis priority emergency > energy > pollution > transportation, so emergency wins
+                         over transportation while that situation lasts
+  t=  1392 s  DECISION   [transportation] Traffic jam at z2-tc2: new watch situation
+                       why: z2-tc2 above 140 veh/min for 3 readings (143 veh/min); Q-learning: no advice, z2-tc2
+                         is on all_red (closed by the Brain for another situation)
+  t=  1392 s  CONFLICT   [transportation] transportation wanted z2-tc2 → green wave: not sent
+                       why: z2-tc2 is held by emergency for its active situation 'Flood in zone-2'
+                       rule: axis priority emergency > energy > pollution > transportation, so emergency wins
+                         over transportation while that situation lasts
+  t=  1422 s  ASKS       emergency asks transportation: road status (zone-2)
+                       why: z2-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-2 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-2 below 50% of its normal flow
+                       asked 9 times in all, the last at t=1918 s, same answer
+  t=  1422 s  WATCHING   [emergency] Emergency calls in zone-2: watching, no command
+                       why: 6 calls/min in zone-2 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-2 below 50% of its normal flow): no dispatch without camera evidence
+  t=  1902 s  OVER       Flood in zone-2 is over
+                       why: z2-wl1 5.99 m and z2-wl2 5.78 m, both below 6 m
+                       → z2-wl1 → half                              Twin: done
+                       → z2-wl2 → half                              Twin: done
+                       → z2-tc1 → normal                            Twin: done
+                       → z2-tc2 → normal                            Twin: done
+  t=  1944 s  OVER       Traffic jam at z2-tc2 is over
+                       why: z2-tc2 back below 110 veh/min (104 veh/min)
+  t=  1948 s  OVER       Traffic jam at z2-tc1 is over
+                       why: z2-tc1 back below 110 veh/min (103 veh/min)
+  (AI System 1 read 8 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (7/7 passed)
+  ✓  The Twin received set valve z2-wl1 open
+       seen: Twin received set_valve z2-wl1 open (executed True)
+  ✓  The Twin received set signal plan z2-tc1 all red
+       seen: Twin received set_signal_plan z2-tc1 all_red (executed True)
+  ✓  A conflict between two axes was logged
+       seen: [transportation] signal_plan on z2-tc1 not sent: conflict: z2-tc1 is held by emergency for its
+         active situation 'Flood in zone-2'; rule: axis priority emergency > energy > pollution >
+         transportation, so emergency wins over transportation while that situation lasts
+  ✓  A record (conflict) mentions 'rule: axis priority'
+       seen: [transportation] signal_plan on z2-tc1 not sent: conflict: z2-tc1 is held by emergency for its
+         active situation 'Flood in zone-2'; rule: axis priority emergency > energy > pollution >
+         transportation, so emergency wins over transportation while that situation lasts
+  ✓  The Twin never received set signal plan z2-tc1 green wave
+       seen: the Twin never received it
+  ✓  The Twin never received set signal plan z2-tc2 green wave
+       seen: the Twin never received it
+  ✓  The Twin never received dispatch zone-2 medical emergency
+       seen: the Twin never received it
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  14 question(s) between axes, 4 situation(s) opened, 4 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=open
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=open
+  ts=2026-10-17T12:23:32Z event=command tool=set_signal_plan caller=brain executed=True device_id=z2-tc1
+    target_state=all_red
+  ts=2026-10-17T12:23:32Z event=command tool=set_signal_plan caller=brain executed=True device_id=z2-tc2
+    target_state=all_red
+  ts=2026-10-17T12:35:59Z event=event_resolved event_id=ev-001 type=rain_storm zone_id=zone-2
+    resolved_by=expired
+  ts=2026-10-17T12:36:39Z event=event_resolved event_id=ev-002 type=rush_hour zone_id=zone-2
+    resolved_by=expired
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=half
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=half
+  ts=2026-10-17T12:36:42Z event=command tool=set_signal_plan caller=brain executed=True device_id=z2-tc1
+    target_state=normal
+  ts=2026-10-17T12:36:42Z event=command tool=set_signal_plan caller=brain executed=True device_id=z2-tc2
+    target_state=normal
+
+BY AXIS
+  emergency        2 decision(s),   8 command(s),  0 refused
+  transportation   4 decision(s),   0 command(s),  2 refused
+
+Full record (every reading, verdict and answer, one JSON per line): CF01-20261211-164552.jsonl

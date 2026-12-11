@@ -13,6 +13,8 @@ Record kinds (one line each, all with ts, trace_id, source):
     a2a        one agent asked another to do something, or answered (see a2a.py)
     system     source connected/lost, mode switches, scenario start/end
     error      a malformed message, with the readable validation problem
+    route      the A* route of a dispatched unit (station, crossings, what it goes around)
+    ai         the AI layer's second opinion on a new situation (System 1 router, Gemini when a key is set)
 
 The dashboard reads them with GET /v1/timeline?after=<seq>.
 """

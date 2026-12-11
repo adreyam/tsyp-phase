@@ -1,38 +1,78 @@
 {
   "groups": [
     {
-      "axis": "triplet-c",
-      "title": "Triplet C Test Book (Brain side)",
+      "axis": "best",
+      "title": "Best scenarios (demo set)",
       "scenarios": [
-        "T01",
+        "EM05",
+        "T11",
+        "EM04",
+        "TR02",
+        "TR01",
+        "T04",
+        "PO03",
+        "EN01",
+        "T06",
+        "SY04",
+        "CF01"
+      ],
+      "why": {
+        "EM05": "the team's YOLOv8 sees flames on a street camera: crew sent, A* route, green wave, Gemini explains",
+        "T11": "flood engine + a tampered valve the Brain catches by physics: rescue team routed to the edge of the water",
+        "EM04": "three fires, two crews: risk ranking puts the hospital zone first, the third waits for a free crew",
+        "TR02": "a junction crash confirmed by camera evidence (A2A): ambulance, closed junction, detour green waves",
+        "TR01": "rush-hour jam: green wave on both cameras, with the SUMO-trained Q-learning's advice beside the rule",
+        "T04": "smoke from a fire seen by the air sensors: pollution asks emergency (A2A) for a fire crew",
+        "PO03": "bins full across a zone: one garbage truck round on its A* route instead of many trips",
+        "EN01": "overload forecast 45 s ahead by the energy engine: shed elsewhere, never the hospital zone",
+        "T06": "a spoofed flood sensor: one sensor alone never moves a valve (Guardian trust, pair check)",
+        "SY04": "Guardian unreachable: degraded mode, only reversible actions, the dispatch is held",
+        "CF01": "conflicting goals: emergency closes flooded roads, transportation's green wave is refused by priority"
+      }
+    },
+    {
+      "axis": "emergency",
+      "title": "More: Emergency",
+      "scenarios": [
         "T02",
         "T03",
-        "T04",
-        "T05",
-        "T06",
+        "EM03",
+        "EM06"
+      ]
+    },
+    {
+      "axis": "transportation",
+      "title": "More: Transportation",
+      "scenarios": [
+        "T10"
+      ]
+    },
+    {
+      "axis": "pollution",
+      "title": "More: Pollution",
+      "scenarios": [
         "T07",
-        "T08",
-        "T09",
-        "T10",
-        "T11"
+        "PO02"
       ]
     },
     {
       "axis": "energy",
-      "title": "Energy policy",
+      "title": "More: Energy",
       "scenarios": [
-        "EN01",
+        "T05",
+        "T09",
         "EN02"
       ]
     },
     {
       "axis": "system",
-      "title": "System",
+      "title": "More: System",
       "scenarios": [
+        "T01",
+        "T08",
         "SY01",
         "SY02",
-        "SY03",
-        "SY04"
+        "SY03"
       ]
     }
   ]

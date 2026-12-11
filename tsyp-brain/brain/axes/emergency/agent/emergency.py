@@ -9,6 +9,10 @@ detect
                 camera evidence (A2A road_status). Only a camera whose flow collapsed (below `accident_flow_ratio` of
                 its normal flow) confirms an accident (T2). Calls alone never dispatch anybody.
     fire        pollution asks (A2A dispatch_unit) when a zone's AQI stays hazardous and rising (T4).
+    camera fire (Brain-only mock street cameras zN-cam1, citybrain/vision.py) the team's YOLOv8 fire/smoke model
+                scans each zone's camera every `vision_scan_s` sim-seconds. Fire at `vision_fire_conf` or more on
+                `vision_confirm` scans in a row -> fire situation and dispatch(fire), even before the air sensors see
+                smoke. Smoke only (`vision_smoke_conf`) -> watched, no dispatch. One frame alone never dispatches.
     valve fault after opening the valves, a sensor whose water still rose more than `valve_rise_m` within
                 `valve_check_s` sim-seconds means the valve did not really move, whatever the Twin reports (T11).
 decide
@@ -16,6 +20,16 @@ decide
     accident    dispatch(medical_emergency, zone); transportation green_wave for the responders (A2A)
     fire        dispatch(fire, zone)
     valve fault dispatch(flood, zone): crews to the valve that does not respond, and the finding names it
+    earthquake  (phase-1 extension, mock only) a seismic station zN-ss1 at `quake_dispatch_mmi` or more for
+                `quake_samples` readings, confirmed by at least `quake_confirm_stations` stations feeling it
+                (MMI `quake_felt_mmi` or more): dispatch(earthquake, zone) for each zone shaken that hard, and a green
+                wave for the rescue teams (A2A). One station shaking alone is logged and never dispatches.
+    several fires (mock only) when the Twin reports a limited fire service (get_city_state "units.fire_crews", only
+                the mock Twin's phase-1 city does), fire requests are gathered for `fire_rank_window_s` sim-seconds,
+                ranked by risk (protected hospital zone first, then `fire_zone_density`, then the smoke) and the free
+                crews go to the highest-ranked fires; the others wait, logged with their rank, for the next free crew
+    flooded roads (option `close_roads_on_flood`, off by default) the flooded zone's cameras on all_red while the
+                valves work, normal once the water is down
 explain
     every finding and plan names the readings, the threshold and the devices, in plain words
 """
@@ -31,9 +45,9 @@ from citybrain.contracts import Event, Location, devices_in, zone_of
 class EmergencyAgent(Agent):
     """Emergency: floods (valves), accidents and fires (dispatch); asks transportation for camera evidence and green waves."""
     axis = "emergency"
-    families = {"water_level", "emergency_call"}
+    families = {"water_level", "emergency_call", "seismic"}     # seismic: phase-1 extension (mock only)
     skills = {
-        "dispatch_unit": "send responders to a zone (input: zone, incident_type fire | medical_emergency | flood | blackout, "
+        "dispatch_unit": "send responders to a zone (input: zone, incident_type fire | medical_emergency | flood | blackout | earthquake, "
                          "reason); the emergency agent decides and calls the Twin's dispatch",
     }
 
@@ -48,12 +62,64 @@ class EmergencyAgent(Agent):
         self.accident: Dict[str, dict] = {}                  # zone -> {calls, cameras} of an open accident
         self.calm: Dict[str, int] = {}
         self.waves: set = set()                              # zones where we asked transportation for a green wave
+        self.quake_count: Dict[str, int] = {}                # zone -> readings in a row at dispatch level, confirmed
+        self.quake: set = set()                              # zones with rescue teams sent for an earthquake
+        self.quake_calm: Dict[str, int] = {}
+        self.tremor_noted: set = set()                       # zones where one station alone shook (logged once)
+        self.fire_queue: Dict[str, dict] = {}                # zone -> fire request waiting for its rank and a crew
+        self.cam_last: Dict[str, float] = {}                 # zone -> sim time of the last camera scan
+        self.cam_fire: Dict[str, int] = {}                   # zone -> scans in a row with fire seen
+        self.cam_smoke: Dict[str, int] = {}
+        self.cam_clear: Dict[str, int] = {}
+        self.cam_seen: Dict[str, str] = {}                   # zone -> "fire" | "smoke": what the camera situation says
 
     # ------------------------------------------------------------------ detect
     def detect(self, ev: Event, city: CityView) -> List[Finding]:
         if ev.origin.family == "water_level":
             return self._flood(ev, city)
+        if ev.origin.family == "seismic":
+            return self._quake(ev, city)
         return self._calls(ev, city)
+
+    def _quake(self, ev: Event, city: CityView) -> List[Finding]:
+        """Phase-1 extension (mock only): earthquakes seen by the seismic stations zN-ss1."""
+        zone, dev, mmi = ev.zone, ev.origin.device_id, ev.value() or 0.0
+        felt, hit = self.num("quake_felt_mmi", 4.0), self.num("quake_dispatch_mmi", 6.0)
+        need = int(self.num("quake_confirm_stations", 2))
+        key = f"emergency:earthquake:{zone}"
+        if zone in self.quake:
+            self.quake_calm[zone] = self.quake_calm.get(zone, 0) + 1 if mmi < felt else 0
+            if self.quake_calm[zone] >= 3:
+                self.quake.discard(zone)
+                self.quake_calm[zone] = 0
+                return [Finding(key, f"Earthquake in {zone}", "earthquake", "info", 0.9,
+                                f"{dev} back to MMI {mmi:.1f} (below {felt:g}): the shaking is over", Location.of(zone),
+                                {"readings": [ev.reading_id]}, resolved=True)]
+            return []
+        shaking = sorted(((d, city.value(d) or 0.0) for d in city.family("seismic") if city.usable(d)
+                          and (city.value(d) or 0.0) >= felt), key=lambda x: -x[1])
+        if mmi < hit:
+            self.quake_count[zone] = 0
+            return []
+        if len(shaking) < need:
+            self.quake_count[zone] = 0
+            if zone in self.tremor_noted:
+                return []
+            self.tremor_noted.add(zone)
+            return [Finding(f"emergency:tremor:{zone}", f"Shaking at {dev}", "tremor", "watch", 0.4,
+                            f"{dev} reads MMI {mmi:.1f} but only {len(shaking)} station(s) feel it (need {need}): "
+                            "no dispatch on one station alone", Location.of(zone), {"readings": [ev.reading_id]})]
+        self.quake_count[zone] = self.quake_count.get(zone, 0) + 1
+        if self.quake_count[zone] < int(self.num("quake_samples", 2)) or self._recent(zone, "earthquake", city):
+            return []
+        self.quake.add(zone)
+        strongest = shaking[0][0]
+        top = ", ".join(f"{d} MMI {v:.1f}" for d, v in shaking[:4])
+        return [Finding(key, f"Earthquake in {zone}", "earthquake", "critical", 0.9,
+                        f"{dev} at MMI {mmi:.1f} (dispatch level {hit:g}) for {self.quake_count[zone]} readings, "
+                        f"confirmed by {len(shaking)} stations ({top}); strongest {strongest}", Location.of(zone),
+                        {"readings": [city.latest[d].reading_id for d, _ in shaking[:6] if d in city.latest],
+                         "stations": [d for d, _ in shaking]})]
 
     def _flood(self, ev: Event, city: CityView) -> List[Finding]:
         zone = ev.zone
@@ -156,17 +222,133 @@ class EmergencyAgent(Agent):
         if task.skill != "dispatch_unit":
             return super().on_task(task, city)
         zone, kind = self.zone_arg(task), str(task.input.get("incident_type") or "")
-        if zone is None or kind not in ("fire", "medical_emergency", "flood", "blackout", "air_hazard", "medical_surge"):
+        if zone is None or kind not in ("fire", "medical_emergency", "flood", "blackout", "air_hazard", "medical_surge",
+                                        "earthquake"):
             self.a2a.update(task, "rejected", "dispatch_unit needs a zone (zone-1 .. zone-6) and an incident_type")
             return []
         if self._recent(zone, kind, city):
             self.a2a.update(task, "completed", f"{kind} responders already dispatched to {zone}", {"zone": zone})
+            return []
+        units = self._fire_units(city) if kind == "fire" else None
+        if units is not None:                                # a limited fire service: rank the fires first
+            self.fire_queue.setdefault(zone, {"task": task, "since": city.now, "reason": task.reason, "noted": False,
+                                              "readings": list(task.input.get("readings") or [])[:6]})
+            self.a2a.update(task, "working", f"fire in {zone} queued for ranking ({units.get('available')} of "
+                                             f"{units.get('total')} fire crews free)")
             return []
         f = Finding(f"emergency:{'fire' if kind == 'fire' else kind}:{zone}", f"{kind.replace('_', ' ').capitalize()} in {zone}",
                     "fire" if kind == "fire" else kind, "critical" if kind == "fire" else "alert", 0.9,
                     f"{task.from_agent} asks (A2A): {task.reason}", Location.of(zone),
                     {"readings": list(task.input.get("readings") or [])[:6]})
         return [(f, self._dispatch(f, zone, kind, city, a2a_task=task.task_id))]
+
+    # ------------------------------------------------------------------ several fires, limited crews
+    def _fire_units(self, city: CityView) -> Optional[dict]:
+        """The Twin's fire service, if it says it is limited (the mock Twin's phase-1 city does; Triplet C does not)."""
+        try:
+            st = city.query("get_city_state", {}) or {}
+        except Exception:
+            return None
+        u = (st.get("units") or {}).get("fire_crews") if isinstance(st, dict) else None
+        return u if isinstance(u, dict) and "available" in u else None
+
+    def _fire_score(self, zone: str, city: CityView) -> Tuple[float, str]:
+        density = dict(self.p.get("fire_zone_density") or {})
+        score, why = 0.0, []
+        if zone in (self.cfg.policy.protected_zones or []):
+            score += 100.0
+            why.append("hospital zone (protected) +100")
+        d = float(density.get(zone, 50))
+        score += d
+        why.append(f"density {d:g}")
+        aq = devices_in(zone, "air_quality")
+        aqi = city.value(aq[0]) if aq and city.usable(aq[0]) else None
+        if aqi is not None:
+            score += aqi / 10.0
+            why.append(f"smoke AQI {aqi:.0f} +{aqi / 10.0:.0f}")
+        return score, ", ".join(why)
+
+    def _cameras(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
+        """The YOLOv8 detector on the zones' mock street cameras (citybrain/vision.py)."""
+        vis = getattr(city, "vision", None)
+        if vis is None or not vis.on or city.now is None:
+            return []
+        t = city.now.timestamp()
+        every, need = self.num("vision_scan_s", 10), int(self.num("vision_confirm", 2))
+        fire_c, smoke_c = self.num("vision_fire_conf", 0.45), self.num("vision_smoke_conf", 0.5)
+        out: List[Tuple[Finding, List[Plan]]] = []
+        for zone in sorted(vis.scene):
+            if vis.scene[zone] == "clear" and zone not in self.cam_seen:
+                continue                                     # nothing on that camera: no need to look again
+            if t - self.cam_last.get(zone, 0.0) < every:
+                continue
+            self.cam_last[zone] = t
+            r = vis.scan(zone, t)
+            if r is None:
+                continue
+            seen = ", ".join(f"{d['label']} {d['conf']:.2f}" for d in r["detections"][:3]) or "nothing"
+            ev = {"camera": r["camera"], "frame": r["frame"], "detections": r["detections"][:3], "model": r["model"]}
+            self.cam_fire[zone] = self.cam_fire.get(zone, 0) + 1 if r["fire"] >= fire_c else 0
+            self.cam_smoke[zone] = self.cam_smoke.get(zone, 0) + 1 if r["smoke"] >= smoke_c and r["fire"] < fire_c else 0
+            self.cam_clear[zone] = self.cam_clear.get(zone, 0) + 1 if r["fire"] < fire_c and r["smoke"] < smoke_c else 0
+            if self.cam_fire[zone] >= need and self.cam_seen.get(zone) != "fire":
+                if self.cam_seen.get(zone) == "smoke":
+                    out.append((Finding(f"emergency:camera_smoke:{zone}", f"Smoke on camera in {zone}", "camera_smoke",
+                                        "info", 0.9, f"{r['camera']} now sees fire", Location.of(zone), ev, resolved=True), []))
+                self.cam_seen[zone] = "fire"
+                f = Finding(f"emergency:fire:{zone}", f"Fire in {zone}", "fire", "critical", min(0.99, r["fire"]),
+                            f"{r['model']} sees fire on {r['camera']} on {self.cam_fire[zone]} scans in a row "
+                            f"(frame {r['frame']}: {seen})", Location.of(zone), ev)
+                plans = [] if (zone, "fire") in self.dispatched else self._dispatch(f, zone, "fire", city)
+                out.append((f, plans))
+            elif self.cam_smoke[zone] >= need and zone not in self.cam_seen:
+                self.cam_seen[zone] = "smoke"
+                out.append((Finding(f"emergency:camera_smoke:{zone}", f"Smoke on camera in {zone}", "camera_smoke", "watch",
+                                    min(0.99, r["smoke"]), f"{r['model']} sees smoke but no flame on {r['camera']} on "
+                                    f"{self.cam_smoke[zone]} scans in a row (frame {r['frame']}: {seen}): watching, no "
+                                    f"dispatch on smoke alone", Location.of(zone), ev), []))
+            elif self.cam_clear[zone] >= need and zone in self.cam_seen:
+                what = self.cam_seen.pop(zone)
+                key = f"emergency:fire:{zone}" if what == "fire" else f"emergency:camera_smoke:{zone}"
+                title = f"Fire in {zone}" if what == "fire" else f"Smoke on camera in {zone}"
+                out.append((Finding(key, title, "fire" if what == "fire" else "camera_smoke", "info", 0.9,
+                                    f"{r['camera']} clear again on {self.cam_clear[zone]} scans ({seen})",
+                                    Location.of(zone), ev, resolved=True), []))
+        return out
+
+    def _fires(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
+        if not self.fire_queue or city.now is None:
+            return []
+        first = min(q["since"] for q in self.fire_queue.values() if q["since"] is not None) \
+            if any(q["since"] for q in self.fire_queue.values()) else city.now
+        if (city.now - first).total_seconds() < self.num("fire_rank_window_s", 60):
+            return []                                        # fires starting together are ranked together
+        units = self._fire_units(city) or {"available": len(self.fire_queue), "total": len(self.fire_queue)}
+        free = int(units.get("available") or 0)
+        scored = {z: self._fire_score(z, city) for z in self.fire_queue}
+        ranked = sorted(self.fire_queue, key=lambda z: -scored[z][0])
+        out = []
+        for i, zone in enumerate(ranked):
+            q = self.fire_queue[zone]
+            rank = f"rank {i + 1} of {len(ranked)} (score {scored[zone][0]:.0f}: {scored[zone][1]})"
+            if i < free:
+                del self.fire_queue[zone]
+                if q["noted"]:
+                    out.append((Finding(f"emergency:fire_queued:{zone}", f"Fire in {zone} waiting for a crew", "fire_queued",
+                                        "info", 0.9, f"a fire crew is free: {zone} now gets it ({rank})", Location.of(zone),
+                                        {}, resolved=True), []))
+                f = Finding(f"emergency:fire:{zone}", f"Fire in {zone}", "fire", "critical", 0.9,
+                            f"{q['task'].from_agent} asks (A2A): {q['reason']}; {rank}", Location.of(zone),
+                            {"readings": q["readings"]})
+                out.append((f, self._dispatch(f, zone, "fire", city, a2a_task=q["task"].task_id)))
+            elif not q["noted"]:
+                q["noted"] = True
+                busy = int(units.get("total") or 0) - int(units.get("available") or 0)
+                out.append((Finding(f"emergency:fire_queued:{zone}", f"Fire in {zone} waiting for a crew", "fire_queued",
+                                    "alert", 0.9, f"{rank}: no free fire crew ({busy} of {units.get('total')} busy or "
+                                    f"going to higher-ranked fires); the next free crew goes to the highest-ranked fire",
+                                    Location.of(zone), {"readings": q["readings"]}), []))
+        return out
 
     def _dispatch(self, f: Finding, zone: str, kind: str, city: CityView, a2a_task: Optional[str] = None) -> List[Plan]:
         if city.now is not None:
@@ -189,13 +371,31 @@ class EmergencyAgent(Agent):
                 if zone in self.waves:
                     self.waves.discard(zone)
                     self.ask("transportation", "end_green_wave", {"zone": zone}, f"flood in {zone} over", context=f.key)
-                return [Plan("set_valve", "close_valve", device_id=d, target_state="half",
-                             reason=f"water back below {self.num('flood_clear_m', 6.0):g} m: {d} valve back to half")
-                        for d in pair]
+                plans = [Plan("set_valve", "close_valve", device_id=d, target_state="half",
+                              reason=f"water back below {self.num('flood_clear_m', 6.0):g} m: {d} valve back to half")
+                         for d in pair]
+                if self.p.get("close_roads_on_flood"):
+                    plans += [Plan("set_signal_plan", "open_road", device_id=c, target_state="normal",
+                                   reason=f"water back below {self.num('flood_clear_m', 6.0):g} m: reopen the road at {c}")
+                              for c in devices_in(zone, "traffic_camera")]
+                return plans
             if city.now is not None:
                 self.flood_open[zone] = city.now
-            return [Plan("set_valve", "open_valve", device_id=d, target_state="open", priority=0,
-                         reason=f"{f.reason}: open the drainage valve at {d}") for d in pair]
+            plans = [Plan("set_valve", "open_valve", device_id=d, target_state="open", priority=0,
+                          reason=f"{f.reason}: open the drainage valve at {d}") for d in pair]
+            if self.p.get("close_roads_on_flood"):
+                plans += [Plan("set_signal_plan", "close_road", device_id=c, target_state="all_red", priority=0,
+                               reason=f"{f.reason}: close the flooded roads at {c} (all red) so no car drives into the "
+                                      "water; safety comes before traffic flow")
+                          for c in devices_in(zone, "traffic_camera") if city.usable(c)]
+            return plans
+        if f.kind == "earthquake":
+            if not f.resolved:
+                return self._dispatch(f, zone, "earthquake", city)
+            if zone in self.waves:
+                self.waves.discard(zone)
+                self.ask("transportation", "end_green_wave", {"zone": zone}, f"earthquake in {zone} over", context=f.key)
+            return []
         if f.kind == "accident" and f.resolved and zone in self.waves:
             self.waves.discard(zone)
             self.ask("transportation", "end_green_wave", {"zone": zone}, f"accident in {zone} cleared", context=f.key)
@@ -203,7 +403,7 @@ class EmergencyAgent(Agent):
 
     # ------------------------------------------------------------------ tick: did the valves work?
     def tick(self, city: CityView) -> List[Tuple[Finding, List[Plan]]]:
-        out = []
+        out = self._fires(city) + self._cameras(city)
         for zone, opened in list(self.flood_open.items()):
             if zone in self.valve_checked or city.now is None:
                 continue

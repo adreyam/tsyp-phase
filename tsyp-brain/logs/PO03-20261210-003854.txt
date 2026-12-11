@@ -1,0 +1,57 @@
+PO03  Garbage truck round (phase-1 mock city)
+====================================================================================================
+Result: PASS   source: mock   simulated: 1200.0 s
+
+Phase-1 scenario brought back on the mock Twin's waste bins: both bins of zone-6 (South Logistics Hub) fill up
+  together.
+
+EXPECTED
+  twin: z6-bn1 and z6-bn2 climb past 75 %; the garbage truck reaches them 120 s after the dispatch and empties
+    them.
+  brain: Pollution: 2 bins of zone-6 at 75 % or more: one garbage-truck round, dispatch(waste_collection,
+    zone-6), instead of emptying the bins one by one.
+
+CHECKS
+  [ok] situation axis pollution kind bins -> Opened [pollution] Bins of zone-6 (watch)
+  [ok] twin tool dispatch zone zone-6 state waste_collection -> Twin received dispatch zone-6 waste_collection
+    (executed True)
+  [ok] journal event truck_round contains zone-6 -> {"ts": "2026-10-17T12:14:33Z", "event": "truck_round",
+    "zone_id": "zone-6", "dispatch_id": "disp-000002", "emptied": ["z6-bn1", "z6-bn2"]}
+  [ok] no_twin tool empty_bin -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  situation Opened [pollution] Bins of zone-6 (watch)
+  decision  [pollution] Bins of zone-6: 2 bins of zone-6 at 75 % or more (z6-bn1 75 %, z6-bn2 77 %): one
+    garbage-truck round for the zone
+  action    [pollution] dispatch: zone-6 waste_collection because 2 bins of zone-6 at 75 % or more (z6-bn1 75
+    %, z6-bn2 77 %): one garbage-truck round for the zone: send a garbage truck to zone-6
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+  situation Closed [pollution] Bins of zone-6 (resolved, watch)
+  decision  [pollution] Bins of zone-6: bins of zone-6 emptied (z6-bn1 3 %, z6-bn2 3 %) -> situation closed
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:12:34Z event=command tool=dispatch caller=brain executed=True
+    incident_type=waste_collection zone_id=zone-6 dispatch_id=disp-000002
+  ts=2026-10-17T12:14:33Z event=event_resolved event_id=ev-001 type=bin_fill zone_id=zone-6
+    resolved_by=dispatch:disp-000002
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        3 decision(s),   0 command(s),  0 refused
+  pollution        2 decision(s),   1 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): PO03-20261210-003854.jsonl

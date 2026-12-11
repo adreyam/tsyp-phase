@@ -21,7 +21,7 @@ from citybrain.contracts import Event, Verdict, devices_in, family_of
 from citybrain.mcp_client import TwinError
 
 RANGES = {"traffic_camera": (0, 200), "water_level": (0, 12), "power_load": (5, 120), "air_quality": (10, 350),
-          "emergency_call": (0, 30)}
+          "emergency_call": (0, 30), "seismic": (0, 12), "waste_bin": (0, 100)}   # last two: phase-1 mock extension
 
 
 class MockGuardian:

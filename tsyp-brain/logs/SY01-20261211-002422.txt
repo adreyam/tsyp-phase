@@ -1,0 +1,33 @@
+SY01  A partner sends malformed messages
+================================================================================================================
+RESULT  PASS   3/3 checks passed   source: mock   simulated: 120.0 s   zones: the whole city
+
+Garbage and an event with an unknown device id are pushed over the network.
+
+EXPECTED
+  brain: Both refused with a readable reason; nothing else changes.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: the whole city)
+  t=    10 s  ERROR      Malformed input refused: not JSON: Expecting property name enclosed in double quotes:
+                       line 1 column 2 (char 1)
+  t=    10 s  TRIGGER    a partner pushes a malformed message
+  t=    12 s  ERROR      Malformed input refused: event.origin: device_id 'flood sensor 2' is not a Twin device
+                       id (expected e.g. z2-wl1, z1-tc1)
+  t=    12 s  TRIGGER    a partner pushes an event (reading, flood sensor 2)
+
+CHECKS (3/3 passed)
+  ✓  A record (error) mentions 'not JSON'
+       seen: Malformed input refused: not JSON: Expecting property name enclosed in double quotes: line 1 column
+         2 (char 1)
+  ✓  A record (error) mentions 'not a Twin device id'
+       seen: Malformed input refused: event.origin: device_id 'flood sensor 2' is not a Twin device id (expected
+         e.g. z2-wl1, z1-tc1)
+  ✓  At most 0 command(s) sent
+       seen: 0 action(s)
+
+WHAT THE TWIN RECORDED (mock journal)
+  nothing
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): SY01-20261211-002422.jsonl

@@ -54,6 +54,10 @@ class Orchestrator:
         self.city = CityView(cfg)
         self.city.query = self._query
         self.advisors = None
+        self.router = None                            # citybrain/routing.py: A* routes for dispatched units
+        self.routes: Dict[str, dict] = {}             # zone -> last route (map)
+        self.vision = None                            # citybrain/vision.py: YOLOv8 on the mock street cameras
+        self.ai = None                                # citybrain/ai.py: second opinion on new situations (set by brain.py)
         self.agents = {a: cls(cfg) for a, cls in AGENT_CLASSES.items()}
         self.a2a = A2ABus(audit, source.name)
         for ag in self.agents.values():
@@ -112,9 +116,16 @@ class Orchestrator:
         for ag in self.agents.values():
             self.a2a.register(ag)
             ag.view = self.city
+        if self.advisors is not None and hasattr(self.advisors, "reset"):
+            self.advisors.reset()          # the engines start again too: the run's clock and sequence numbers restart
         self.set_advisors(self.advisors)
         self.city.situations.clear()
+        self.routes.clear()
+        if self.vision is not None:
+            self.vision.reset()                # every run starts with clear cameras
         self.city.owned.clear()
+        self.city.quarantine.clear()       # refilled from the Guardian's own list on the next event: a device quarantined
+                                           # in an earlier run (T10) must not stay quarantined in the next one
         self.sent.clear()
         self.desired.clear()
         self.locks.clear()
@@ -241,6 +252,8 @@ class Orchestrator:
     def tick(self) -> List[Action]:
         """Every Brain loop: refresh the fleet view, run each agent's tick and deliver A2A tasks sent from outside."""
         self.city.update_registry(self.source.devices())
+        if self.ai is not None:
+            self._ai_results()
         ev = self._system_event("CITY", "city")
         self._context(ev)
         batch: List[Tuple[str, Finding, List[Action]]] = []
@@ -342,6 +355,8 @@ class Orchestrator:
             self.city.situations[f.key] = s
             self.audit.write("situation", ev.trace_id, ev.source, f"Opened [{axis}] {f.title} ({f.severity})", axis=axis,
                              severity=f.severity, payload=s.view(), scenario_id=ev.scenario_id)
+            if self.ai is not None:
+                self._ask_ai(s)
             return
         changed = s.severity != f.severity or s.status == "resolved" or f.resolved
         s.title, s.updated, s.reason, s.trace_id, s.source = f.title, now, f.reason, ev.trace_id, ev.source
@@ -357,6 +372,91 @@ class Orchestrator:
             self.audit.write("situation", ev.trace_id, ev.source,
                              f"{'Closed' if f.resolved else 'Updated'} [{axis}] {f.title} ({s.status}, {s.severity})",
                              axis=axis, severity=s.severity, payload=s.view(), scenario_id=ev.scenario_id)
+
+    # ------------------------------------------------------------------ routes (citybrain/routing.py, A*)
+    def _route(self, a: Action, ev: Event) -> Optional[dict]:
+        if self.router is None:
+            return None
+        dev = ev.origin.device_id if ev.origin and ev.origin.device_id and ev.zone == a.target.zone_id else None
+        try:
+            r = self.router.route(a.target.zone_id, a.target.incident_type, dev, self.source.devices(),
+                                  [x.view() for x in self.city.situations.values()])
+        except Exception as e:
+            self.audit.write("error", a.trace_id, "routing", f"no route: {type(e).__name__}: {e}", severity="watch")
+            return None
+        if r is None:
+            return None
+        r["action_id"], r["t"] = a.action_id, time.time()
+        self.routes[a.target.zone_id] = r
+        from .routing import name
+        if r["ok"]:
+            msg = (f"Route for the {r['unit']} to {a.target.zone_id}: from {r['station']} via {len(r['nodes'])} crossings "
+                   f"({r['length_m']:.0f} m, about {r['cost_s']:.0f} s, A* explored {r['expanded']} crossings)")
+            if r.get("stops_at_edge_of"):
+                msg += f"; stops at the edge of the water near {r['stops_at_edge_of']}"
+            if r["avoided"]:
+                msg += "; goes around " + ", ".join(r["avoided"][:3])
+        else:
+            msg = f"No open street for the {r['unit']} to {a.target.zone_id}: {r['reason']}"
+        self.audit.write("route", a.trace_id, "routing", msg, axis=a.agent, severity="info" if r["ok"] else "watch",
+                         payload=r, scenario_id=ev.scenario_id)
+        return r
+
+    # ------------------------------------------------------------------ AI (citybrain/ai.py)
+    def _ask_ai(self, s) -> None:
+        zone = s.zone
+        engines = {}
+        if self.advisors is not None and zone:
+            for name, fn in (("energy", "energy"), ("flood", "flood"), ("air", "air")):
+                try:
+                    a = getattr(self.advisors, fn)(zone)
+                except Exception:
+                    a = None
+                if a:
+                    engines[name] = {k: a.get(k) for k in ("level", "risk_index", "risk", "forecast_mw", "p_overload",
+                                                           "recommend", "reason") if a.get(k) is not None}
+        others = [f"[{o.axis}] {o.title} ({o.severity}, {o.status})" for o in self.city.situations.values()
+                  if o.id != s.id and o.status != "resolved"][:8]
+        try:
+            self.ai.consider(s.view(), {"engines": engines, "open_situations": others,
+                                        "protected_zones": list(self.cfg.policy.protected_zones)})
+        except Exception as e:
+            self.audit.write("error", s.trace_id, "ai", f"AI not asked: {type(e).__name__}: {e}", severity="watch")
+
+    def _ai_results(self) -> None:
+        for j in self.ai.drain():
+            sit = j["situation"]
+            s = self.city.situations.get(sit.get("id"))
+            if s is not None and s.started != sit.get("started"):
+                s = None                     # the same situation id in a later run: never touch it
+            s1, s2 = j["system1"], j.get("system2")
+            route = s1["route"]
+            parts = [f"System 1 ({s1['router']}): {route} {s1['confidence']:.2f}"]
+            if route not in ("deliberate", sit.get("axis")) and s1["confidence"] >= self.cfg.ai.system1_threshold:
+                parts[0] += f" (the rules gave it to {sit.get('axis')}: {route} should watch it too)"
+            raised = None
+            if s2 and not s2.get("error"):
+                parts.append(f"Gemini: {s2['summary']}")
+                if s2.get("advice"):
+                    parts.append(f"advice: {s2['advice']}")
+                inv = [f"{r['axis']} {float(r.get('score', 0)):.1f}" for r in s2.get("also_involve", [])
+                       if r["axis"] != sit.get("axis")]
+                if inv:
+                    parts.append("also involve " + ", ".join(inv))
+                want = s2.get("severity")
+                if (self.cfg.ai.may_raise_severity and s is not None and s.status != "resolved" and want
+                        and SEVERITY_RANK[want] > SEVERITY_RANK[s.severity]):
+                    raised = (s.severity, want)
+                    s.severity = want
+                    self.ai.stats["raised"] += 1
+                    parts.append(f"severity raised {raised[0]} -> {raised[1]}")
+            elif s2 and s2.get("error"):
+                parts.append(f"Gemini unavailable ({s2['error'][:80]}); rules and System 1 only")
+            self.audit.write("ai", sit.get("trace_id"), "ai", f"AI on [{sit.get('axis')}] {sit.get('title')}: " + "; ".join(parts),
+                             axis=sit.get("axis"), severity=(raised[1] if raised else sit.get("severity")),
+                             payload={"situation": sit.get("id"), "title": sit.get("title"), "zone": sit.get("zone"),
+                                      "system1": s1, "system2": s2, "raised": raised},
+                             scenario_id=sit.get("scenario_id") or self.scenario_id)
 
     def top(self, per_axis: int = 3) -> Dict[str, List[dict]]:
         """The documented importance rule: unresolved before resolved, then severity, then most recent.
@@ -412,6 +512,15 @@ class Orchestrator:
                 self.agents[a.agent].on_refused(a, f"conflict with {winner.agent}", self.city)
                 self._settle(a, False, f"conflict with {winner.agent} on {res}")
                 continue
+            lock = self.locks.get(res)
+            if lock and lock[1] > now and lock[0] != a.agent and self.priority[lock[0]] > self.priority[a.agent] \
+                    and a.target.command not in UNDO_COMMANDS:
+                self.stats["conflicts"] += 1
+                self.audit.write("conflict", a.trace_id, a.source,
+                                 f"conflict on {res}: {a.agent} ({a.target.command}) overrides {lock[0]} ({lock[2]}); "
+                                 f"rule: axis priority {' > '.join(self.cfg.policy.axis_priority)}",
+                                 axis=a.agent, severity="watch", payload={"kept": a.dump(), "overridden": lock[0]},
+                                 scenario_id=ev.scenario_id)
             claimed[res] = a
             out.append(a)
         for a in out:
@@ -429,10 +538,17 @@ class Orchestrator:
             if zone and [s for s in self.city.active("emergency", zone) if s.kind in ("flood", "accident", "fire")]:
                 needs = ", ".join(s.title for s in self.city.active("emergency", zone))
                 return f"conflict: emergency need in zone {zone} ({needs}) vetoes a load-shedding cut by {a.agent}"
+        owner = self.city.situations.get(self.city.owned.get(res) or "")
+        if owner is not None and owner.status != "resolved" and owner.axis != a.agent \
+                and self.priority[owner.axis] < self.priority[a.agent] and a.target.command not in UNDO_COMMANDS:
+            return (f"conflict: {res} is held by {owner.axis} for its active situation '{owner.title}'; rule: axis "
+                    f"priority {' > '.join(self.cfg.policy.axis_priority)}, so {owner.axis} wins over {a.agent} "
+                    "while that situation lasts")
         lock = self.locks.get(res)
         if lock and lock[1] > now and lock[0] != a.agent and self.priority[lock[0]] < self.priority[a.agent] \
                 and a.target.command not in UNDO_COMMANDS:
-            return f"conflict: {res} is held by {lock[0]} ({lock[2]}) for {lock[1] - now:.0f} s more"
+            return (f"conflict: {res} is held by {lock[0]} ({lock[2]}) for {lock[1] - now:.0f} s more; "
+                    f"rule: axis priority {' > '.join(self.cfg.policy.axis_priority)}, so {lock[0]} wins over {a.agent}")
         last = self.sent.get(a.key())
         if last is not None and now - last < self.cfg.policy.cooldown_s and a.action_type != "green_wave":
             # (a green wave follows a moving unit and releases each junction itself: its own hysteresis)
@@ -474,6 +590,7 @@ class Orchestrator:
                      + (str(fb.state.get("applied")) if ok else str((fb.state.get("error") or {}).get("message"))))
         if ok and a.target.tool == "switch_grid" and self.advisors is not None:
             self.advisors.grid_state(a.target.device_id, a.target.target_state)
+        route = self._route(a, ev) if ok and a.target.tool == "dispatch" else None
         if not ok:
             err = fb.state.get("error") or {}
             if err.get("code") in ("city_unreachable", "unauthorized"):     # never reached the Twin: not executed
@@ -486,6 +603,8 @@ class Orchestrator:
         rec["feedback"] = {"ok": ok, "applied": fb.state.get("applied"), "error": fb.state.get("error")}
         rec["event_location"] = ev.location.model_dump() if ev.location else None
         rec["event_id"] = ev.event_id
+        if route is not None:
+            rec["route"] = route
         self._remember_map("action", rec, ev)
         s = self.city.situations.get(a.situation_id or "")
         if s is not None:

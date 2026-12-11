@@ -54,6 +54,8 @@
   // ------------------------------------------------------------------ routing
   function parseRoute() {
     const parts = (location.hash.replace(/^#\/?/, "") || "overview").split("/");
+    if (parts[0] === "emergency") return { view: "agent", sub: "emergency" };          // old link
+    if (parts[0] === "agent") return { view: "agent", sub: AGENT_INFO[parts[1]] ? parts[1] : "emergency" };
     const view = ["overview", "city", "waste", "air", "energy", "transport", "agents", "log"].includes(parts[0]) ? parts[0] : "overview";
     const sub = parts[1] || (DOMAINS[view] ? "twin" : "");
     return { view, sub };
@@ -78,17 +80,166 @@
     $("nav").innerHTML =
       `<a href="#/overview" class="plain"${S.route.view === "overview" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Overview</span></a>
        <a href="#/city" class="plain"${S.route.view === "city" ? ' aria-current="page"' : ""}><span class="hue" style="background:var(--emergency)"></span><span class="label">City</span></a>
-       <div class="nav-group">Domains</div>
-       ${item("waste", "Waste")}${item("air", "Air quality")}${item("energy", "Energy")}${item("transport", "Transport")}
+       <div class="nav-group">City Brain agents</div>
+       ${AGENT_ORDER.map(agentNav).join("")}
        <div class="nav-group">Supervision</div>
-       <a href="#/agents" class="plain"${S.route.view === "agents" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Agents</span></a>
-       <a href="#/log" class="plain"${S.route.view === "log" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Decision log</span></a>`;
+       <a href="#/agents" class="plain"${S.route.view === "agents" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">All agents</span></a>
+       <a href="#/log" class="plain"${S.route.view === "log" ? ' aria-current="page"' : ""}><span class="hue"></span><span class="label">Decision log</span></a>
+       <details class="nav-more"${DOMAINS[S.route.view] ? " open" : ""}><summary class="nav-group">Separate engine services (optional)</summary>
+       ${item("waste", "Waste")}${item("air", "Air quality")}${item("energy", "Energy")}${item("transport", "Transport")}</details>`;
     const links = ov?.links || {};
-    $("links").innerHTML = Object.entries(LINK_NAMES).map(([k, n]) => {
-      const l = links[k];
-      const on = l?.online;
-      return `<div><span>${esc(n)}</span><span><span class="dot ${on ? "ok" : "offline"}"></span> ${on ? `${fmt(l.latency_ms)} ms` : "offline"}</span></div>`;
-    }).join("");
+    const bl = links.brain, bon = bl?.online;
+    $("links").innerHTML = `<div><span><b>City Brain</b></span><span><span class="dot ${bon ? "ok" : "offline"}"></span> ${bon ? `${fmt(bl.latency_ms)} ms` : "not started"}</span></div>`
+      + AGENT_ORDER.map(ax => { const a = agentState(ax), c = a.on && a.reg;
+        return `<div><span>&nbsp;&nbsp;${esc(a.info.name)} agent</span><span><span class="dot ${c ? "ok" : "offline"}"></span> ${c ? "connected" : "waiting"}</span></div>`; }).join("")
+      + `<div class="links-sub">Optional, separate engine services</div>`
+      + ["waste_air", "energy", "transport"].map(k => { const l = links[k], on = l?.online;
+        return `<div class="faint"><span>${esc(LINK_NAMES[k])}</span><span><span class="dot ${on ? "ok" : "offline"}"></span> ${on ? `${fmt(l.latency_ms)} ms` : "not started"}</span></div>`; }).join("");
+  }
+
+  // ------------------------------------------------------------------ the 4 City Brain agents
+  // Every agent runs inside the City Brain orchestrator (brain/run_brain.py), so every agent page reads the same
+  // feeds: /api/brain (status), /api/brain/map (sensors, situations), /api/brain/timeline (decisions), /api/brain/a2a.
+  const AGENT_INFO = {
+    emergency: {
+      name: "Emergency", hue: "var(--emergency)", families: ["water_level", "emergency_call", "seismic"],
+      watches: "Water levels, emergency calls per minute, earthquake sensors and the street cameras (fire and smoke).",
+      does: "Opens or closes flood valves, sends fire, medical and rescue units, and asks Transportation for a green wave so the units get through.",
+      empty: "No incident: the city is calm.",
+    },
+    transportation: {
+      name: "Transportation", hue: "var(--transport)", families: ["traffic_camera"],
+      watches: "The traffic cameras (vehicles per minute at each junction).",
+      does: "Changes the traffic-light plans (green wave, adaptive) and tells the other agents which roads are open.",
+      empty: "Traffic is flowing normally.",
+    },
+    pollution: {
+      name: "Pollution", hue: "var(--air)", families: ["air_quality", "waste_bin"],
+      watches: "Air quality (AQI) in each zone and how full the waste bins are.",
+      does: "Raises air alerts, asks Emergency for fire crews when smoke builds up, and orders a bin emptied or a garbage-truck round.",
+      empty: "The air is clean and the bins are fine.",
+    },
+    energy: {
+      name: "Energy", hue: "var(--energy)", families: ["power_load"],
+      watches: "The load (MW) of each zone's substation.",
+      does: "Sheds load or moves it to the second grid when a substation overloads, never cuts the hospital zone, and calls Emergency on a blackout.",
+      empty: "Every substation is within its limits.",
+    },
+  };
+  const AGENT_ORDER = ["emergency", "transportation", "pollution", "energy"];
+  const brainOn = () => !!S.overview?.links?.brain?.online;
+  function agentSituations(axis) {
+    const m = S.cb?.map;
+    if (m && Array.isArray(m.situations)) return m.situations.filter(x => x.axis === axis);
+    return (S.cb?.view?.top?.[axis] || []).filter(x => x.status !== "resolved");
+  }
+  // connected = the Brain answers and this agent is registered on the A2A bus (it listed its skills)
+  function agentState(axis) {
+    const on = brainOn();
+    const reg = (S.cb?.a2a?.agents || []).find(a => a.axis === axis);
+    const sits = agentSituations(axis);
+    const worst = Math.max(-1, ...sits.map(x => sevRank[x.severity] ?? 0));
+    const st = !on ? "offline" : worst >= 3 ? "critical" : worst >= 2 ? "alert" : worst >= 1 ? "watch" : "ok";
+    const n = sits.length, info = AGENT_INFO[axis];
+    const hl = !on ? "City Brain not started" : n ? `${n} open situation${n > 1 ? "s" : ""}` : "Connected · all calm";
+    return { on, reg, sits, st, hl, info };
+  }
+  function agentNav(axis) {
+    const a = agentState(axis);
+    const current = S.route.view === "agent" && S.route.sub === axis ? ' aria-current="page"' : "";
+    return `<a href="#/agent/${axis}"${current}>
+        <span class="hue" style="background:${a.info.hue}"></span><span class="label">${esc(a.info.name)}</span>
+        <span class="dot ${a.st}" title="${STATUS_WORD[a.st]}"></span><span class="sr">${STATUS_WORD[a.st]}</span>
+        <span class="headline">${esc(a.hl)}</span></a>`;
+  }
+  // the helpers (second opinions) each agent uses, with their live state
+  function agentHelpers(axis) {
+    const st = S.cb?.view?.status || {}, eng = (st.engines || {})[axis], ai = st.ai, vis = st.vision;
+    const tl = S.cb?.tl || [];
+    const h = [];
+    if (eng) h.push([eng.up, `${axis[0].toUpperCase() + axis.slice(1)} engine`, `${eng.algorithm}: ${fmt(eng.readings)} readings checked${eng.last_error ? ` · error: ${eng.last_error}` : ""}`]);
+    if (axis === "emergency" && vis) h.push([vis.on, "YOLOv8 camera vision", vis.on ? `looks for fire and smoke on the street cameras · ${fmt(vis.inferences)} frames read` : `off: ${vis.error || "disabled"}`]);
+    if (axis === "emergency" || axis === "pollution") {
+      const rs = Object.values(S.cb?.map?.routes || {}).filter(r => (r.axis || "emergency") === axis || axis === "emergency");
+      h.push([true, "A* routing", rs.length ? `${rs.length} unit route${rs.length > 1 ? "s" : ""} on the map now (fastest open streets, around floods)` : "plans the route of every unit sent out"]);
+    }
+    if (axis === "transportation") {
+      const q = tl.filter(r => r.axis === "transportation" && /Q-learning/.test(r.summary)).slice(-1)[0];
+      h.push([true, "Q-learning (trained in SUMO)", q ? tlHuman((q.summary.match(/Q-learning[^;]*\)/) || [q.summary])[0]) : "advises a signal plan for each junction when traffic jams"]);
+    }
+    if (ai) h.push([true, "AI second opinion", `${ai.system1}${ai.system2 ? ` + ${ai.system2}` : ""}: can only raise a severity, never sends commands${ai.last_error ? " · Gemini busy right now, the similarity router still answers" : ""}`]);
+    h.push([!!st.guardian?.available, "Guardian check", `every reading is verified before this agent uses it (${st.guardian?.mode || "?"})`]);
+    return h;
+  }
+  const AG_KIND = { decision: "Decided", action: "Command sent", feedback: "Twin answered", ignored: "Not done",
+                    conflict: "Gave way", route: "Route", ai: "AI opinion" };
+  // "Twin applied z1-tc2 green_wave: {'status': 'ok', ...}" -> "z1-tc2 green wave applied (ok)"
+  function plainTwin(s) {
+    return String(s).replace(/Twin applied (.+?):\s*\{.*?'status':\s*'(\w+)'.*\}/, (m0, what, st) => `the city applied ${what.replace(/_/g, " ")} (${st})`);
+  }
+  function agentRowText(r) {
+    let s = tlHuman(String(r.summary || "").replace(/^\[[a-z]+\]\s*/, ""));
+    s = plainTwin(s);
+    if (r.kind === "ai") { s = s.replace(/^AI on \[[a-z]+\]\s*/, ""); if (s.length > 230) s = s.slice(0, 227) + "…"; }
+    return s;
+  }
+  function mountAgent(axis) {
+    const info = AGENT_INFO[axis] || AGENT_INFO.emergency;
+    $("title").textContent = `${info.name} agent`;
+    $("content").innerHTML = `
+      <div class="domain-head"><span class="hue" style="background:${info.hue}"></span><h2 class="title">${esc(info.name)} agent</h2><span id="ag-pill"></span><span class="headline" id="ag-hl"></span></div>
+      <div class="ag-conn" id="ag-conn"></div>
+      <div class="ag-about">
+        <section class="panel"><div class="panel-body"><div class="ag-k">What it watches</div><p>${esc(info.watches)}</p></div></section>
+        <section class="panel"><div class="panel-body"><div class="ag-k">What it can do</div><p>${esc(info.does)}</p></div></section>
+      </div>
+      <div class="figures" id="ag-fig"></div>
+      <div class="grid-2e">
+        <section class="panel"><div class="panel-head"><h2>Open situations</h2></div><ul class="feed" id="ag-sit"></ul></section>
+        <section class="panel"><div class="panel-head"><h2>Latest decisions</h2><span class="spacer"></span><span class="faint">newest first</span></div><ul class="feed" id="ag-dec"></ul></section>
+      </div>
+      <div class="grid-2e">
+        <section class="panel"><div class="panel-head"><h2>Talks with the other agents (A2A)</h2></div><ul class="feed" id="ag-a2a"></ul></section>
+        <section class="panel"><div class="panel-head"><h2>Helpers it uses</h2></div><ul class="ag-help" id="ag-help"></ul></section>
+      </div>
+      <section class="panel"><div class="panel-head"><h2>Its sensors, zone by zone</h2><span class="spacer"></span><span class="zb-sum" id="ag-sum"></span></div><div id="ag-board"></div></section>`;
+    updateAgent(axis);
+  }
+  function setHTML(id, html) { const el = $(id); if (el && el._html !== html) { el.innerHTML = html; el._html = html; } }
+  function updateAgent(axis) {
+    if (!$("ag-sit")) return;
+    const a = agentState(axis), info = a.info, m = S.cb?.map;
+    $("ag-pill").innerHTML = pill(a.st);
+    $("ag-hl").textContent = !a.on ? "Start the City Brain (./start_brain.sh) and this page fills in." : a.sits.length ? a.hl : info.empty;
+    const devs = (m?.devices || []).filter(d => info.families.includes(d.family));
+    const okDevs = devs.filter(d => !d.status || d.status === "ok").length;
+    const skills = a.reg ? a.reg.skills.map(s => s.id.replace(/_/g, " ")).join(", ") : "";
+    const chip = (ok, label, detail) => `<div class="ag-chip ${ok ? "ok" : "off"}"><span class="dot ${ok ? "ok" : "offline"}"></span><b>${esc(label)}</b><span>${esc(detail)}</span></div>`;
+    setHTML("ag-conn", chip(a.on, "City Brain", a.on ? "running" : "not started")
+      + chip(a.on && !!a.reg, "Agent", a.reg ? "connected and listening" : "not registered")
+      + chip(a.on && devs.length > 0, "Sensors", devs.length ? `${okDevs} of ${devs.length} reporting` : "none yet")
+      + chip(a.on && !!a.reg, "Other agents can ask it", skills || "nothing"));
+    const tl = (S.cb?.tl || []).filter(r => r.axis === axis);
+    const acts = tl.filter(r => r.kind === "action"), decs = tl.filter(r => r.kind === "decision");
+    const tasks = (S.cb?.a2a?.tasks || []).filter(t => t.from_agent === axis || t.to_agent === axis);
+    $("ag-fig").innerHTML = figure(a.sits.length, "open situations") + figure(decs.length, "decisions")
+      + figure(acts.length, "commands sent to the city") + figure(tasks.length, "messages with other agents");
+    setHTML("ag-sit", a.sits.length ? a.sits.map(x => `<li class="feed-item" data-sit="${esc(x.id)}"><time>${hms(x.updated)}</time><span class="sev ${esc(x.severity)}"></span>
+      <span><b>${esc(x.title)}</b> · ${esc(CB_STATUS[x.status] || x.status)}${x.source === "mock" ? " · mock" : ""}<br><span class="faint">${esc(tlHuman(x.reason))}</span></span></li>`).join("")
+      : `<li class="feed-empty">${a.on ? esc(info.empty) : "The City Brain is not started."}</li>`);
+    const rows = tl.filter(r => AG_KIND[r.kind]).slice(-30).reverse();
+    setHTML("ag-dec", rows.length ? rows.map(r => `<li class="feed-item"><time>${hms(r.ts)}</time><span class="sev ${esc(r.severity)}"></span>
+      <span>${cbSrcTag(r.source)}<b>${esc(AG_KIND[r.kind])}</b> ${esc(agentRowText(r))}</span></li>`).join("")
+      : `<li class="feed-empty">No decision yet. Play a scenario of this axis (City page, Test Book) to see it act.</li>`);
+    const nm = x => esc((AGENT_INFO[x] || { name: x }).name), hueOf = x => (AGENT_INFO[x] || {}).hue || "var(--muted)";
+    setHTML("ag-a2a", tasks.length ? tasks.slice(0, 20).map(t => {
+      const out = t.from_agent === axis, other = out ? t.to_agent : t.from_agent;
+      return `<li class="feed-item"><time>${hms(t.updated)}</time><span class="sev ${t.state === "completed" ? "info" : t.state === "rejected" || t.state === "failed" ? "alert" : "watch"}"></span>
+        <span><b>${out ? "Asked" : "Was asked by"} <span style="color:${hueOf(other)}">${nm(other)}</span></b>: ${esc(t.skill.replace(/_/g, " "))} · ${esc(t.state)}<br><span class="faint">${esc(plainTwin(tlHuman(t.note || t.reason || "")))}</span></span></li>`;
+    }).join("") : `<li class="feed-empty">No message yet. Agents talk when one needs another (a fire needs a green wave, smoke needs fire crews).</li>`);
+    setHTML("ag-help", agentHelpers(axis).map(([ok, n, d]) => `<li><span class="dot ${ok ? "ok" : "offline"}"></span><b>${esc(n)}</b><span class="faint">${esc(d)}</span></li>`).join(""));
+    setHTML("ag-board", zbBoard(m, info.families));
+    $("ag-sum").innerHTML = zbSummary(m);
   }
 
   function setLive() {
@@ -738,12 +889,32 @@
     try { S.agents = await getJSON("/api/agents"); } catch (e) { S.agents = S.agents || {}; }
     return S.agents;
   }
+  // the 4 City Brain agents first (all inside the Brain), then the optional separate engine services and their tools
+  function updateBrainAgents() {
+    const host = $("brain-agents"); if (!host) return;
+    const html = AGENT_ORDER.map(ax => {
+      const a = agentState(ax), c = a.on && a.reg;
+      const tl = (S.cb?.tl || []).filter(r => r.axis === ax && (r.kind === "decision" || r.kind === "action"));
+      const last = tl.slice(-1)[0];
+      const tasks = (S.cb?.a2a?.tasks || []).filter(t => t.from_agent === ax || t.to_agent === ax).length;
+      return `<a class="panel ag-card" href="#/agent/${ax}" style="--hue:${a.info.hue}"><div class="panel-head"><span class="hue" style="background:${a.info.hue}"></span><h2>${esc(a.info.name)}</h2><span class="spacer"></span>${pill(a.st)}</div>
+        <div class="panel-body"><p class="ag-line"><span class="dot ${c ? "ok" : "offline"}"></span>${c ? "Connected to the City Brain" : "Waiting for the City Brain"}</p>
+        <p>${esc(a.info.watches)}</p>
+        <p class="faint">${a.sits.length ? `${a.sits.length} open situation(s)` : esc(a.info.empty)} · ${tasks} A2A message(s)</p>
+        <p class="faint">${last ? `Last: ${esc((t => t.length > 140 ? t.slice(0, 137) + "…" : t)(agentRowText(last)))}` : "No decision yet"}</p></div></a>`;
+    }).join("");
+    if (host._html !== html) { host.innerHTML = html; host._html = html; }
+  }
   function mountAgents() {
-    $("title").textContent = "Agents";
+    $("title").textContent = "All agents";
     $("content").innerHTML = `
-      <section class="situation"><span class="bar"></span><div><p>Three agents, ${"<span id='tool-count'>…</span>"} tools. Each keeps its own safety rules: no tool here can bypass a Guardian.</p></div></section>
+      <section class="situation"><span class="bar"></span><div><p class="ag-intro"><b>Four agents run inside the City Brain</b>: Emergency, Transportation, Pollution and Energy. They all read the same trusted sensors, decide on their own axis, and ask each other for help (A2A). When two want the same thing, the priority is Emergency, then Energy, then Pollution, then Transportation. Click an agent to see what it is doing.</p></div></section>
+      <div class="ag-cards" id="brain-agents"></div>
+      <h3 class="ag-sep">Separate engine services (optional)</h3>
+      <p class="faint">Each axis team can also run its engine as its own web service. They are not needed: the City Brain already runs these engines inside it. ${"<span id='tool-count'>…</span>"} tools are listed when they are started.</p>
       <div class="agent-cards" id="agent-cards"></div>
       <div id="runner"></div>`;
+    updateBrainAgents();
     loadAgents(true).then(a => {
       const n = Object.values(a).reduce((s, x) => s + (x.tools || []).length, 0);
       $("tool-count").textContent = n;
@@ -862,9 +1033,10 @@
     pollution: { name: "Pollution", hue: "var(--air)" },
     energy: { name: "Energy", hue: "var(--energy)" },
   };
+  const GROUP_HUE = { system: "var(--text-2)", best: "#f5b301" };          // Test Book group that is not an axis
   const FEED_EXTRA = { emergency: { name: "Emergency", hue: "var(--emergency)" } };
   const FAM_AXIS = { water_level: "emergency", emergency_call: "emergency", traffic_camera: "transportation",
-                     air_quality: "pollution", power_load: "energy" };
+                     air_quality: "pollution", power_load: "energy", seismic: "emergency", waste_bin: "pollution" };
   const CB_STATUS = { active: "Active", contained: "Contained", blocked: "Blocked", resolved: "Resolved" };
   const ZONE_IDS = ["zone-1", "zone-2", "zone-3", "zone-4", "zone-5", "zone-6"];
   S.cb = { view: null, map: null, tl: [], tlLast: 0, scen: null, trace: null };
@@ -935,6 +1107,8 @@
     power_load: { name: "Load", unit: "MW", axis: "energy", act: "grid_state", lv: v => v > 114 ? 3 : v > 108 ? 2 : v > 100 ? 1 : 0 },
     air_quality: { name: "AQI", unit: "", axis: "pollution", act: null, lv: v => v >= 200 ? 3 : v >= 150 ? 2 : v >= 100 ? 1 : 0 },
     emergency_call: { name: "Calls", unit: "/min", axis: "emergency", act: null, lv: v => v >= 12 ? 3 : v >= 6 ? 2 : v >= 4 ? 1 : 0 },
+    seismic: { name: "Seismic", unit: "MMI", axis: "emergency", act: null, lv: v => v >= 6 ? 3 : v >= 5 ? 2 : v >= 4 ? 1 : 0 },
+    waste_bin: { name: "Bin", unit: "%", axis: "pollution", act: null, lv: v => v >= 90 ? 3 : v >= 75 ? 2 : v >= 60 ? 1 : 0 },
   };
   const ZB_LVL = ["ok", "watch", "alert", "critical"];
   function zbLevel(d) {
@@ -974,7 +1148,7 @@
       <span>${(m.situations || []).length} open situation(s)</span>`;
   }
 
-  const TL_KINDS = { event: "Reading", verdict: "Guardian", decision: "Decision", a2a: "A2A", conflict: "Conflict", ignored: "Ignored", action: "Action", feedback: "Twin" };
+  const TL_KINDS = { event: "Reading", verdict: "Guardian", decision: "Decision", a2a: "A2A", conflict: "Conflict", ignored: "Ignored", action: "Action", feedback: "Twin", route: "Route", ai: "AI" };
   // device codes in plain words (display only: the log keeps the exact ids)
   function tlHuman(text) {
     return String(text ?? "").replace(/\bset_signal_plan\b/g, "signal plan").replace(/\bswitch_grid\b/g, "grid")
@@ -1029,15 +1203,22 @@
         lines.push(["k-conflict", "Conflict", tlHuman(r.summary), rel(r)]);
       } else if (r.kind === "ignored") {
         lines.push(["k-ignored", "Not sent", tlHuman(r.summary.replace(/^\[[a-z]+\]\s*/, "")), rel(r)]);
+      } else if (r.kind === "route") {
+        lines.push(["k-route", "Route", tlHuman(r.summary.replace(/^Route for the /, "")), rel(r)]);
+      } else if (r.kind === "ai") {
+        lines.push(["k-ai", "AI", tlHuman(r.summary.replace(/^AI on \[[a-z]+\] [^:]*:\s*/, "")), rel(r)]);
       } else if (r.kind === "feedback" && !used.has(r.seq) && !acts.length) {
         lines.push(["k-feedback", "Twin", tlHuman(r.summary), rel(r)]);
       }
     }
     const mock = rs.some(r => r.source === "mock");
+    const vd = rs.find(r => r.kind === "verdict"), vbad = vd && /untrusted|quarantined|suspect|no verdict/i.test(vd.summary);
+    const step = (label, st) => `<span class="tl-step ${st}">${label}</span>`;
+    const chain = `<div class="tl-chain">${step("Reading", ev ? "done" : "skip")}<i>→</i>${step("Guardian", vd ? (vbad ? "bad" : "done") : "skip")}<i>→</i>${step("Decision", dec ? "done" : refused.length ? "bad" : "skip")}<i>→</i>${step("Action", acts.length ? "done" : refused.length ? "bad" : "skip")}<i>→</i>${step("Twin answer", feeds.length ? (failed.length ? "bad" : "done") : acts.length ? "wait" : "skip")}</div>`;
     return `<li class="cb-tl-trace ${t === S.cb.trace ? "on" : ""} ${mock ? "is-mock" : ""}" data-trace="${esc(t)}" style="--hue:${ax.hue}">
       <div class="cb-tl-head"><span class="tl-axis">${esc(ax.name)}</span><span class="tl-title">${esc(tlHuman(head.title))}</span>
         <span class="tl-badge ${badge[1]}">${esc(badge[0])}</span><span class="spacer"></span>${cbSrcTag(rs[0].source)}<time>${hms(rs[0].ts)}</time></div>
-      <ol>${lines.map(([k, label, text, when, raw]) => `<li class="${k}"><b>${label}</b><span class="tl-text">${raw ? text : esc(text)}</span>${when ? `<time>${when}</time>` : ""}</li>`).join("")}</ol>
+      ${chain}<ol>${lines.map(([k, label, text, when, raw]) => `<li class="${k}"><b>${label}</b><span class="tl-text">${raw ? text : esc(text)}</span>${when ? `<time>${when}</time>` : ""}</li>`).join("")}</ol>
       <div class="tl-id">decision id <code>${esc(t)}</code> · click to show it on the map</div></li>`;
   }
   function cbTimeline() {
@@ -1053,7 +1234,9 @@
       if (r.trace_id && TL_KINDS[r.kind]) { if (!traces.has(r.trace_id)) traces.set(r.trace_id, []); traces.get(r.trace_id).push(r); }
       else if (r.kind === "system" || r.kind === "error") loose.push(r);
     }
-    const important = rs => rs.some(r => ["action", "a2a", "conflict", "ignored"].includes(r.kind) || ["alert", "critical"].includes(r.severity));
+    // routine camera checks (road_status with no collapse) are not alerts: they stay under "Everything"
+    const important = rs => rs.some(r => ["action", "conflict", "ignored"].includes(r.kind) || ["alert", "critical"].includes(r.severity)
+      || (r.kind === "a2a" && !/road_status/.test(r.summary)));
     let list = [...traces.entries()].filter(([, rs]) => rs.some(r => r.kind !== "event" && r.kind !== "verdict"))
       .filter(([, rs]) => S.cb.tlAll || important(rs))
       .map(([t, rs]) => ({ t, rs, last: rs[rs.length - 1].seq }));
@@ -1074,18 +1257,24 @@
     const host = $("cb-scen"); if (!host) return;
     const sc = (S.cb.scen && S.cb.scen.scenarios) || [], run = S.cb.view?.running;
     const live = S.cb.view?.status?.source === "live";
-    const btn = s => {
+    const btn = (s, why) => {
       const mine = run && run.id === s.id, busy = mine && (run.state === "running" || run.state === "starting");
       const ok = (s.modes || ["mock"]).includes(live ? "live" : "mock");
       return `<button type="button" class="scen-btn ${busy ? "running" : ""}" data-cbscen="${esc(s.id)}" ${ok ? "" : "disabled"} title="${esc(s.description)}">
         <span class="scen-top"><span class="scen-id">${esc(s.id)}</span><span class="scen-title">${esc(s.name)}</span></span>
-        <span class="scen-watch">${esc((s.layers || []).join(" + "))}${(s.zones || []).length ? " · " + esc(s.zones.join(", ")) : ""}</span>
+        <span class="scen-watch">${why ? `<b class="scen-why">★ ${esc(why)}</b>` : esc((s.layers || []).join(" + ")) + ((s.zones || []).length ? " · " + esc(s.zones.join(", ")) : "")}</span>
         <span class="scen-foot"><span>${mine ? esc(run.state === "running" ? `Running, ${run.t} of ${run.duration_s} s` : `Last run: ${(run.result || run.state || "").toUpperCase()} · logs/${run.log}`) : (ok ? `${s.duration_s} s` : "mock source only")}</span>${ok && !busy ? '<span class="scen-go">Run</span>' : ""}</span></button>`;
     };
     const byId = Object.fromEntries(sc.map(s => [s.id, s]));
     const groups = (S.cb.scen && S.cb.scen.groups) || [{ axis: "all", title: "Scenarios", scenarios: sc.map(s => s.id) }];
-    const html = sc.length ? groups.map(g => `<div class="cb-book-col"><h3 style="--hue:${(CB_AXES[g.axis] || {}).hue || "var(--muted)"}">${esc(g.title || g.axis)}</h3>
-        ${g.scenarios.filter(id => byId[id]).map(id => btn(byId[id])).join("")}</div>`).join("")
+    const q = S.cb.queue;
+    const runAll = g => {
+      const n = g.scenarios.filter(id => byId[id] && (byId[id].modes || ["mock"]).includes(live ? "live" : "mock")).length;
+      if (q && q.axis === g.axis) return `<button type="button" class="scen-axis-run on" data-cbaxis-stop="1">Running ${q.done + 1} of ${q.ids.length} · stop the series</button>`;
+      return `<button type="button" class="scen-axis-run" data-cbaxis="${esc(g.axis)}" ${n && !q ? "" : "disabled"}>▶ Run all ${n} in a row</button>`;
+    };
+    const html = sc.length ? groups.map(g => `<div class="cb-book-col${g.axis === "best" ? " best" : ""}"><h3 style="--hue:${(CB_AXES[g.axis] || {}).hue || GROUP_HUE[g.axis] || "var(--muted)"}">${esc(g.title || g.axis)}</h3>${runAll(g)}
+        ${g.scenarios.filter(id => byId[id]).map(id => btn(byId[id], (g.why || {})[id])).join("")}</div>`).join("")
       : `<div class="feed-empty">The City Brain is not reachable: start it with <code>python brain/run_brain.py</code>.</div>`;
     if (host._html !== html) { host.innerHTML = html; host._html = html; }
   }
@@ -1098,26 +1287,831 @@
     catch (err) { toast(`Could not start ${b.dataset.cbscen}: ${String(err.message).slice(0, 160)}`, true); }
   });
 
+  // ------------------------------------------------------------------ city map (schematic): zones, devices, incidents,
+  // commands and contained devices, live from /api/brain/map. Positions keep the zones' real relative places.
+  const MAP_W = 1200, MAP_H = 600, ZW = 236, ZH = 124;
+  const MAP_POS = { "zone-5": [470, 115], "zone-3": [790, 105], "zone-4": [180, 300], "zone-1": [480, 330],
+                    "zone-2": [1025, 285], "zone-6": [760, 500] };
+  const MAP_HUB = [770, 300];
+  const MAP_ROADS = [["zone-4", "zone-5"], ["zone-4", "zone-1"], ["zone-5", "zone-1"], ["zone-5", "zone-3"], ["zone-3", "zone-2"],
+                     ["zone-1", "zone-6"], ["zone-6", "zone-2"], ["zone-1", "zone-3"]];
+  const SIT_LABEL = { flood: "flood", accident: "accident", fire: "fire", fire_queued: "fire, waiting for a crew", air: "air quality",
+    overload: "grid overload", jam: "traffic jam", valve_fault: "valve fault", earthquake: "earthquake", tremor: "one station shaking",
+    bins: "bins full", bin_full: "bin full", calls: "emergency calls", wave: "green wave", untrusted: "untrusted data" };
+  const LVL_COL = ["var(--ok)", "var(--watch)", "var(--alert)", "var(--critical)"];
+  function actLabel(a) {
+    const t = a.target || {};
+    return t.tool === "dispatch" ? `dispatch ${String(t.incident_type || "").replace(/_/g, " ")}` : `${t.device_id} → ${String(t.target_state || "").replace(/_/g, " ")}`;
+  }
+  function cityMap(m) {
+    if (!m || !m.zones) return `<div class="feed-empty">Waiting for the City Brain orchestrator (python brain/run_brain.py, port 8500)…</div>`;
+    const q = m.quarantined || {}, blocked = m.blocked || {};
+    const now = Date.now();
+    const recent = (m.actions || []).map(x => x.action).filter(a => a && a.ts && now - Date.parse(a.ts) < 30000).slice(-14);
+    let g = `<defs><marker id="mp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text-2)"/></marker></defs>`;
+    g += `<rect x="0" y="0" width="${MAP_W}" height="${MAP_H}" rx="10" fill="var(--cb-ground)"/>`;
+    for (const [a, b] of MAP_ROADS) {
+      const [x1, y1] = MAP_POS[a], [x2, y2] = MAP_POS[b];
+      g += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--cb-road)" stroke-width="14" stroke-linecap="round"/>
+            <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--cb-lane)" stroke-width="1.5" stroke-dasharray="8 8"/>`;
+    }
+    // commands of the last 30 s: an arrow from the Brain to the zone, fading with age
+    const perZone = {};
+    for (const a of recent) {
+      const z = (a.target || {}).zone_id || (a.location || {}).zone || ("zone-" + String((a.target || {}).device_id || "z?")[1]);
+      if (!MAP_POS[z]) continue;
+      const age = (now - Date.parse(a.ts)) / 30000, op = Math.max(0.25, 1 - age);
+      const k = perZone[z] = (perZone[z] || 0) + 1;
+      if (k > 1) continue;
+      const [x2, y2] = MAP_POS[z], [x1, y1] = MAP_HUB;
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+      const ex = x2 - ux * Math.min(ZW, ZH) * 0.55, ey = y2 - uy * Math.min(ZW, ZH) * 0.55;
+      const col = (CB_AXES[a.agent] || {}).hue || "var(--text-2)";
+      g += `<g opacity="${op.toFixed(2)}"><line x1="${x1 + ux * 40}" y1="${y1 + uy * 40}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="3" marker-end="url(#mp-arrow)" class="mp-cmd"><title>${esc(a.agent)}: ${esc(actLabel(a))} because ${esc(a.reason)}</title></line></g>`;
+    }
+    // the Brain hub
+    const [hx, hy] = MAP_HUB;
+    g += `<g class="mp-hub"><circle cx="${hx}" cy="${hy}" r="38" fill="var(--raised)" stroke="var(--focus)" stroke-width="2"/>
+          <text x="${hx}" y="${hy - 3}" text-anchor="middle" class="mp-hub-t">City</text><text x="${hx}" y="${hy + 13}" text-anchor="middle" class="mp-hub-t">Brain</text></g>`;
+    for (const z of ZONE_IDS) {
+      const zz = m.zones[z] || { devices: [], situations: [] }, [cx, cy] = MAP_POS[z];
+      const x = cx - ZW / 2, y = cy - ZH / 2;
+      const devs = zz.devices || [];
+      const worst = Math.max(0, ...devs.map(zbLevel));
+      const sits = (zz.situations || []).filter(s => s.status !== "resolved" && s.kind !== "wave" && s.kind !== "calls");
+      const sitWorst = Math.max(-1, ...sits.map(s => sevRank[s.severity] ?? 0));
+      const lvl = Math.max(worst, sitWorst);
+      g += `<g class="mp-zone"><rect x="${x}" y="${y}" width="${ZW}" height="${ZH}" rx="10" fill="var(--panel)" stroke="${LVL_COL[lvl]}" stroke-width="${lvl >= 2 ? 3 : 1.5}"/>
+        <text x="${x + 12}" y="${y + 20}" class="mp-zid">${esc(z)}</text><text x="${x + 70}" y="${y + 20}" class="mp-zname">${esc(zz.name || "")}</text>`;
+      if (zz.dispatches) g += `<g><rect x="${x + ZW - 74}" y="${y + ZH + 6}" width="64" height="18" rx="9" fill="var(--emergency)"/><text x="${x + ZW - 42}" y="${y + ZH + 19}" text-anchor="middle" class="mp-badge">${zz.dispatches} unit${zz.dispatches > 1 ? "s" : ""} out</text></g>`;
+      // devices: one chip each, coloured by level; contained ones greyed with a cross; quarantined ones outlined red
+      const per = 5, cw = 42, ch = 34, gx = x + 10, gy = y + 32;
+      devs.forEach((d, i) => {
+        const cxx = gx + (i % per) * (cw + 3), cyy = gy + Math.floor(i / per) * (ch + 4);
+        const lv = zbLevel(d), t = ZB_TYPES[d.family] || {}, act = t.act ? (d.actuator_state || {})[t.act] : null;
+        const contained = (d.status && d.status !== "ok") || blocked[d.id];
+        const quar = q[d.id] || d.status === "quarantined";
+        const fill = contained ? "var(--sunken)" : lv > 0 ? `color-mix(in srgb, ${LVL_COL[lv]} 30%, var(--raised))` : "var(--raised)";
+        const stroke = quar ? "var(--critical)" : contained ? "var(--muted)" : lv > 0 ? LVL_COL[lv] : "var(--line)";
+        const abn = act && !["normal", "half", "grid_a"].includes(act);
+        const tip = `${d.id} ${t.name || d.family}: ${d.value ?? "–"} ${t.unit || ""}${act ? " · " + act : ""}${contained ? " · " + (d.status !== "ok" ? d.status : "not used: " + blocked[d.id]) : ""}`;
+        g += `<g><title>${esc(tip)}</title><rect x="${cxx}" y="${cyy}" width="${cw}" height="${ch}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${quar ? 2 : 1}"/>
+          <text x="${cxx + cw / 2}" y="${cyy + 13}" text-anchor="middle" class="mp-dk">${esc(String(d.id).split("-")[1])}</text>
+          <text x="${cxx + cw / 2}" y="${cyy + 27}" text-anchor="middle" class="mp-dv">${d.value == null ? "–" : fmt(Number(d.value), Number(d.value) < 10 ? 1 : 0)}</text>
+          ${abn ? `<circle cx="${cxx + cw - 5}" cy="${cyy + 5}" r="4" fill="var(--focus)"><title>${esc(act)}</title></circle>` : ""}
+          ${contained ? `<line x1="${cxx + 4}" y1="${cyy + 4}" x2="${cxx + cw - 4}" y2="${cyy + ch - 4}" stroke="var(--muted)" stroke-width="1.5"/>` : ""}
+          ${quar ? `<text x="${cxx + 6}" y="${cyy + 11}" class="mp-q">Q</text>` : ""}</g>`;
+      });
+      // incidents: pills under the zone
+      sits.slice(0, 3).forEach((s, i) => {
+        const label = `${SIT_LABEL[s.kind] || s.kind}${s.status === "contained" ? " · handled" : ""}`;
+        const w = Math.min(ZW, 14 + label.length * 6.4), py = y + ZH + 6 + i * 21;
+        const col = (CB_AXES[s.axis] || {}).hue || "var(--muted)";
+        g += `<g class="mp-sit" data-sit="${esc(s.id)}"><title>${esc(s.title)}: ${esc(s.reason)}</title><rect x="${x}" y="${py}" width="${w}" height="18" rx="9" fill="${col}" opacity="${s.status === "contained" ? 0.55 : 0.95}"/>
+          <text x="${x + 9}" y="${py + 13}" class="mp-sit-t">${esc(label)}</text></g>`;
+      });
+    }
+    return `<svg class="city-map" viewBox="0 0 ${MAP_W} ${MAP_H + 70}" role="img" aria-label="City map: zones, devices, incidents and commands">${g}</svg>`;
+  }
+
+  // ------------------------------------------------------------------ grid city map: a 10 x 10 block city (rows A-J,
+  // columns 1-10) with streets, districts and landmarks. The 6 mock zones own blocks of it; every mock device has a
+  // fixed spot. Static layer drawn once, live layer redrawn from /api/brain/map. Fully offline (plain SVG).
+  const GM = { O: 36, P: 100, S: 18 };
+  GM.B = GM.P - GM.S; GM.W = GM.O * 2 + GM.P * 10;
+  const GM_ROWS = "ABCDEFGHIJ";
+  // zones as cell rectangles [col0, row0, col1, row1] (0-based, inclusive)
+  const GM_ZONES = {
+    "zone-4": { r: [0, 0, 1, 6], label: "WEST RESIDENTIAL HILLS", base: "res" },
+    "zone-5": { r: [2, 0, 6, 2], label: "UNIVERSITY & MED", base: "res" },
+    "zone-3": { r: [7, 0, 9, 2], label: "NORTH INDUSTRIAL PARK", base: "ind" },
+    "zone-1": { r: [2, 3, 6, 6], label: "DOWNTOWN FINANCIAL", base: "com" },
+    "zone-2": { r: [7, 3, 9, 9], label: "PORT & COASTAL HARBOR", base: "ware" },
+    "zone-6": { r: [0, 7, 6, 9], label: "SOUTH LOGISTICS HUB", base: "ware" },
+  };
+  // landmark blocks: type, label, the units they send
+  const GM_MARKS = {
+    A3: ["school", "N. School"], B4: ["campus", "University"], B6: ["fire", "Fire St. 1"], C4: ["park"], C6: ["hospital", "Central Hospital"],
+    A7: ["park"], A8: ["power", "N. Substation"], C10: ["park"],
+    B1: ["park"], C2: ["police", "North Police"], F1: ["park"],
+    E5: ["brain", "City Brain HQ"], E7: ["parking", "Parking"], G4: ["park"],
+    F9: ["fire", "Fire St. 2"], G8: ["police", "South Police"], I9: ["port", "Container Port"], J9: ["port", "Container Port"],
+    H2: ["power", "S. Substation"], H5: ["hospital", "South Medical"], J4: ["depot", "Waste Depot"], H1: ["ind"], I1: ["ind"], H7: ["park"],
+  };
+  const GM_WATER = ["D10", "E10", "F10", "G10", "H10", "I10", "J10"];   // the harbour, east of zone-2
+  const GM_ICON = { fire: "🚒", hospital: "✚", police: "🚓", school: "🎓", campus: "🏛", power: "⚡", depot: "♻", brain: "◉", parking: "P", port: "⚓" };
+  // device spots: a block ("E4") or a crossing ("+F4": the top-left corner of block F4)
+  const GM_DEV = {
+    "zone-1": { tc1: "+F4", tc2: "+F6", aq1: "D4", ec1: "E4", pl1: "D6", ss1: "G3", wl1: "G5", wl2: "G6", bn1: "F5", bn2: "E6" },
+    "zone-2": { tc1: "+E9", tc2: "+H9", aq1: "D8", ec1: "G8", pl1: "E8", ss1: "I8", wl1: "H9", wl2: "J9", bn1: "F8", bn2: "J8" },
+    "zone-3": { tc1: "+B9", tc2: "+C10", aq1: "A9", ec1: "C9", pl1: "A8", ss1: "B10", wl1: "C8", wl2: "C10", bn1: "A10", bn2: "B8" },
+    "zone-4": { tc1: "+D2", tc2: "+F2", aq1: "A1", ec1: "C2", pl1: "E1", ss1: "E2", wl1: "G1", wl2: "B1", bn1: "D1", bn2: "F2" },
+    "zone-5": { tc1: "+B5", tc2: "+C7", aq1: "A4", ec1: "C6", pl1: "A7", ss1: "B3", wl1: "C3", wl2: "A6", bn1: "B4", bn2: "C5" },
+    "zone-6": { tc1: "+I3", tc2: "+I6", aq1: "H3", ec1: "H5", pl1: "H2", ss1: "J1", wl1: "I1", wl2: "I7", bn1: "J4", bn2: "J6" },
+  };
+  const GM_HSTREET = { 3: "NORTH ROAD", 5: "CENTRAL AVENUE", 7: "SOUTH ROAD" };
+  const GM_VSTREET = { 2: "WEST STREET", 5: "MARKET STREET", 8: "EAST STREET" };
+  const GM_UNIT = { fire: ["fire", "#e5484d", "fire crew"], fire_queued: ["fire", "#e5484d", "fire crew"], accident: ["hospital", "#f2f4f7", "ambulance"],
+    calls: ["hospital", "#f2f4f7", "ambulance"], earthquake: ["fire", "#f59e0b", "rescue team"], flood: ["fire", "#f59e0b", "rescue team"],
+    bins: ["depot", "#2fb7a3", "garbage truck"], bin_full: ["depot", "#2fb7a3", "garbage truck"] };
+  const gmCell = id => ({ c: Number(id.slice(1)) - 1, r: GM_ROWS.indexOf(id[0]) });
+  const gmBlock = (c, r) => [GM.O + c * GM.P + GM.S / 2, GM.O + r * GM.P + GM.S / 2];
+  const gmCross = (c, r) => [GM.O + c * GM.P, GM.O + r * GM.P];
+  function gmZoneOf(c, r) { for (const [z, v] of Object.entries(GM_ZONES)) { const [a, b, x, y] = v.r; if (c >= a && c <= x && r >= b && r <= y) return z; } return null; }
+  function gmZoneBox(z) { const [a, b, x, y] = GM_ZONES[z].r; return [GM.O + a * GM.P + 4, GM.O + b * GM.P + 4, (x - a + 1) * GM.P - 8, (y - b + 1) * GM.P - 8]; }
+  function gmZoneCenter(z) { const [x, y, w, h] = gmZoneBox(z); return [x + w / 2, y + h / 2]; }
+  function gmDevPos(z, key) {
+    const spot = (GM_DEV[z] || {})[key]; if (!spot) return null;
+    if (spot[0] === "+") { const { c, r } = gmCell(spot.slice(1)); return { x: gmCross(c, r)[0], y: gmCross(c, r)[1], cross: true }; }
+    const { c, r } = gmCell(spot), [x, y] = gmBlock(c, r);
+    const off = { aq: [.2, .8], bn: [.8, .8], ec: [.2, .8], pl: [.2, .8], ss: [.8, .8], wl: [.8, .8] }[key.slice(0, 2)] || [.8, .8];
+    if (GM_MARKS[spot] && !["park", "ind"].includes(GM_MARKS[spot][0])) return { x: x + 13, y: y + 13, cross: false, mark: true };   // keep the landmark's label readable
+    return { x: x + GM.B * off[0], y: y + GM.B * off[1], cross: false };
+  }
+  // a small deterministic random so the city looks the same on every load
+  function gmRand(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+  function gmBlockSvg(type, x, y, label, rnd) {
+    const B = GM.B; let g = "";
+    const bg = { res: "var(--gm-res)", park: "var(--gm-park)", com: "var(--gm-com)", ind: "var(--gm-ind)", ware: "var(--gm-ware)", water: "var(--gm-water)" }[type] || "var(--gm-res)";
+    g += `<rect x="${x}" y="${y}" width="${B}" height="${B}" rx="6" fill="${bg}" class="gm-blk"/>`;
+    if (type === "res") {
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (rnd() > .18)
+        g += `<rect x="${x + 9 + j * 23}" y="${y + 9 + i * 23}" width="${14 + rnd() * 5}" height="${12 + rnd() * 5}" rx="2" fill="var(--gm-house${(i + j) % 2})"/>`;
+    } else if (type === "park") {
+      for (let i = 0; i < 9; i++) g += `<circle cx="${x + 12 + rnd() * (B - 24)}" cy="${y + 12 + rnd() * (B - 24)}" r="${5 + rnd() * 6}" fill="var(--gm-tree)"/>`;
+      g += `<path d="M${x + 6} ${y + B * .7} Q${x + B / 2} ${y + B * .4} ${x + B - 6} ${y + B * .62}" stroke="var(--gm-path)" stroke-width="3" fill="none"/>`;
+    } else if (type === "com") {
+      const n = rnd() > .5 ? 1 : 2;
+      if (n === 1) g += `<rect x="${x + 12}" y="${y + 12}" width="${B - 24}" height="${B - 24}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/><rect x="${x + B / 2 - 5}" y="${y + B / 2 - 5}" width="10" height="10" fill="var(--gm-tower-l)"/>`;
+      else g += `<rect x="${x + 9}" y="${y + 9}" width="${B / 2 - 13}" height="${B - 18}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/><rect x="${x + B / 2 + 4}" y="${y + 9}" width="${B / 2 - 13}" height="${B / 2 - 6}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/><rect x="${x + B / 2 + 4}" y="${y + B / 2 + 6}" width="${B / 2 - 13}" height="${B / 2 - 15}" rx="3" fill="var(--gm-tower)" stroke="var(--gm-tower-l)"/>`;
+    } else if (type === "ind") {
+      g += `<rect x="${x + 8}" y="${y + 10}" width="${B * .48}" height="${B * .36}" rx="2" fill="var(--gm-plant)"/><rect x="${x + 8}" y="${y + B * .56}" width="${B * .3}" height="${B * .34}" rx="2" fill="var(--gm-plant)"/>`;
+      for (let i = 0; i < 3; i++) g += `<circle cx="${x + B * .78}" cy="${y + 16 + i * 24}" r="8" fill="none" stroke="var(--gm-tank)" stroke-width="3"/>`;
+      g += `<rect x="${x + B * .5}" y="${y + B * .6}" width="5" height="${B * .3}" fill="var(--gm-tank)"/>`;
+    } else if (type === "ware") {
+      for (let i = 0; i < 3; i++) g += `<rect x="${x + 9}" y="${y + 9 + i * 22}" width="${B - 18}" height="16" rx="2" fill="var(--gm-shed)"/><line x1="${x + 14}" y1="${y + 17 + i * 22}" x2="${x + B - 14}" y2="${y + 17 + i * 22}" stroke="var(--gm-shed-l)" stroke-dasharray="3 4"/>`;
+    } else if (type === "water") {
+      for (let i = 0; i < 4; i++) g += `<path d="M${x + 8} ${y + 16 + i * 18} q8 -5 16 0 t16 0 t16 0 t16 0" stroke="var(--gm-wave)" fill="none" stroke-width="1.5"/>`;
+    }
+    return g;
+  }
+  function gmMarkSvg(kind, x, y, label) {
+    const B = GM.B; let g = "";
+    const fill = { fire: "#b8322f", hospital: "#e9edf2", police: "#2f6fe0", school: "#6d8f2e", campus: "#5d6b8a", power: "#5b4a9e", depot: "#1f7f73", brain: "#16283f", parking: "#3a4556", port: "#2a5d82" }[kind];
+    if (kind === "park") return gmBlockSvg("park", x, y, "", gmRand(x * 7 + y));
+    if (kind === "ind") return gmBlockSvg("ind", x, y, "", gmRand(x * 3 + y));
+    g += `<rect x="${x}" y="${y}" width="${B}" height="${B}" rx="6" fill="var(--gm-res)" class="gm-blk"/>`;
+    if (kind === "hospital") g += `<path d="M${x + 30} ${y + 12}h22v18h18v22h-18v18h-22v-18h-18v-22h18z" fill="${fill}"/><path d="M${x + 37} ${y + 30}h8v6h6v8h-6v6h-8v-6h-6v-8h6z" fill="#e5484d"/>`;
+    else if (kind === "port") { g += `<rect x="${x + 6}" y="${y + 8}" width="${B - 12}" height="${B - 30}" rx="2" fill="${fill}"/>`;
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) g += `<rect x="${x + 11 + j * 16}" y="${y + 13 + i * 12}" width="13" height="8" fill="${["#c0583b", "#3d7cc9", "#d9a53a", "#4c9a6a"][(i + j) % 4]}"/>`;
+      g += `<path d="M${x + 12} ${y + B - 8} v-16 h40 M${x + 22} ${y + B - 24} l-8 -6" stroke="#d9a53a" stroke-width="3" fill="none"/>`; }
+    else if (kind === "brain") g += `<rect x="${x + 10}" y="${y + 10}" width="${B - 20}" height="${B - 26}" rx="6" fill="${fill}" stroke="var(--focus)" stroke-width="2"/>`;
+    else g += `<rect x="${x + 10}" y="${y + 10}" width="${B - 20}" height="${B - 28}" rx="4" fill="${fill}"/>`;
+    if (kind === "school" || kind === "campus") g += `<path d="M${x + 14} ${y + 14}h22v26h-22z" fill="var(--gm-res)" opacity=".35"/><rect x="${x + 42}" y="${y + 18}" width="26" height="30" fill="#7fb24a" opacity=".55"/>`;
+    if (kind === "power") for (let i = 0; i < 3; i++) g += `<rect x="${x + 18 + i * 17}" y="${y + 22}" width="12" height="18" fill="#9d8be0"/>`;
+    if (kind === "parking") for (let i = 0; i < 6; i++) g += `<line x1="${x + 18 + i * 9}" y1="${y + 14}" x2="${x + 18 + i * 9}" y2="${y + 26}" stroke="#8a96a8"/>`;
+    const t = { fire: "FIRE", police: "POLICE", depot: "", brain: "CITY BRAIN", parking: "P", power: "", school: "", campus: "", hospital: "", port: "" }[kind];
+    if (t) g += `<text x="${x + B / 2}" y="${y + (kind === "parking" ? 50 : 44)}" text-anchor="middle" class="gm-mark-t" ${kind === "parking" ? 'style="font-size:20px"' : ""}>${t}</text>`;
+    if (GM_ICON[kind]) g += `<circle cx="${x + B - 8}" cy="${y + 8}" r="10" fill="var(--gm-badge)" stroke="var(--gm-badge-l)"/><text x="${x + B - 8}" y="${y + 12}" text-anchor="middle" class="gm-ico">${GM_ICON[kind]}</text>`;
+    if (label) g += `<rect x="${x + 6}" y="${y + B - 17}" width="${B - 12}" height="14" rx="3" fill="var(--gm-label)"/><text x="${x + B / 2}" y="${y + B - 7}" text-anchor="middle" class="gm-lbl">${esc(label)}</text>`;
+    return g;
+  }
+  function gmStreetPath(i, horiz) {
+    const a = GM.O + i * GM.P, e = GM.O + GM.P * 10;
+    return horiz ? `M${GM.O} ${a} H${e}` : `M${a} ${GM.O} V${e}`;
+  }
+  function gmStatic() {
+    const { O, P, S, W } = GM, rnd = gmRand(14);
+    let g = `<rect x="0" y="0" width="${W}" height="${W}" fill="var(--gm-ground)"/>`;
+    g += `<rect x="${O - S / 2}" y="${O - S / 2}" width="${P * 10 + S}" height="${P * 10 + S}" rx="8" fill="var(--gm-road)"/>`;
+    // the harbour: a sea band under the east column of zone-2
+    g += `<rect x="${O + 9 * P}" y="${O + 3 * P}" width="${P + S / 2}" height="${P * 7 + S / 2}" fill="var(--gm-water)"/>`;
+    for (let i = 0; i <= 10; i++) for (const h of [true, false]) {
+      const main = (h ? GM_HSTREET : GM_VSTREET)[i];
+      g += `<path d="${gmStreetPath(i, h)}" stroke="var(--gm-lane)" stroke-width="${main ? 1.4 : .8}" stroke-dasharray="${main ? "10 8" : "4 9"}"/>`;
+    }
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) {
+      const id = GM_ROWS[r] + (c + 1), [x, y] = gmBlock(c, r);
+      if (GM_WATER.includes(id)) { g += gmBlockSvg("water", x, y, "", rnd); continue; }
+      const mk = GM_MARKS[id];
+      if (mk) { g += gmMarkSvg(mk[0], x, y, mk[1]); continue; }
+      const z = gmZoneOf(c, r), base = (GM_ZONES[z] || {}).base || "res";
+      const t = base === "res" && rnd() < .12 ? "park" : base === "com" && rnd() < .1 ? "res" : base;
+      g += gmBlockSvg(t, x, y, "", rnd);
+    }
+    // crossings: zebra marks on the main streets
+    for (const i of Object.keys(GM_HSTREET)) for (const j of Object.keys(GM_VSTREET)) {
+      const [x, y] = gmCross(Number(j), Number(i));
+      g += `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" fill="none" stroke="var(--gm-zebra)" stroke-dasharray="2 2"/>`;
+    }
+    // district names and street names
+    for (const [z, v] of Object.entries(GM_ZONES)) {
+      const [cx, cy] = gmZoneCenter(z), [, , w] = gmZoneBox(z);
+      g += `<text x="${cx}" y="${cy + 6}" text-anchor="middle" class="gm-district" style="font-size:${Math.min(26, w / v.label.length * 1.6)}px">${v.label}</text>`;
+    }
+    for (const [i, n] of Object.entries(GM_HSTREET)) for (const c of [1.5, 8.5]) g += `<text x="${O + c * P}" y="${O + i * P + 4}" text-anchor="middle" class="gm-street">${n}</text>`;
+    for (const [i, n] of Object.entries(GM_VSTREET)) for (const r of [1.5, 8.5]) g += `<text x="${O + i * P + 4}" y="${O + r * P}" text-anchor="middle" class="gm-street" transform="rotate(90 ${O + i * P + 4} ${O + r * P})">${n}</text>`;
+    // column and row labels
+    for (let i = 0; i < 10; i++) {
+      g += `<text x="${O + i * P + P / 2}" y="${O - 16}" text-anchor="middle" class="gm-axis">${i + 1}</text><text x="${O + i * P + P / 2}" y="${O + 10 * P + 26}" text-anchor="middle" class="gm-axis">${i + 1}</text>`;
+      g += `<text x="${O - 22}" y="${O + i * P + P / 2 + 4}" text-anchor="middle" class="gm-axis">${GM_ROWS[i]}</text><text x="${O + 10 * P + 22}" y="${O + i * P + P / 2 + 4}" text-anchor="middle" class="gm-axis">${GM_ROWS[i]}</text>`;
+    }
+    // background traffic: cars driving along the streets (none when the user asks for reduced motion)
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (let k = 0; k < 26; k++) {
+        const h = k % 2 === 0, i = 1 + Math.floor(rnd() * 9), back = rnd() > .5, lane = back ? -4 : 4;
+        const a = GM.O + i * GM.P + lane, s = GM.O, e = GM.O + GM.P * 10;
+        const d = h ? `M${back ? e : s} ${a} H${back ? s : e}` : `M${a} ${back ? e : s} V${back ? s : e}`;
+        const col = ["#d9dee7", "#e0b341", "#6aa6e8", "#cf5f5f", "#9aa5b4"][k % 5];
+        g += `<rect x="-4" y="-2.5" width="8" height="5" rx="1.5" fill="${col}" class="gm-car"><animateMotion dur="${18 + rnd() * 22}s" begin="-${rnd() * 30}s" repeatCount="indefinite" rotate="auto" path="${d}"/></rect>`;
+      }
+    }
+    return g;
+  }
+
+  // the live layer: zone borders, road states, incidents, devices, the Brain's commands
+  const GM_ROAD = { green_wave: "var(--ok)", all_red: "var(--critical)", red_restriction: "var(--alert)" };
+  function gmLive(m) {
+    if (!m || !m.zones) return "";
+    const q = m.quarantined || {}, blocked = m.blocked || {}, now = Date.now();
+    const pos = {};
+    let roads = "", zones = "", sits = "", devs = "", cmds = "";
+    for (const z of ZONE_IDS) {
+      const zz = m.zones[z] || { devices: [], situations: [] };
+      const open = (zz.situations || []).filter(s => s.status !== "resolved" && s.kind !== "wave" && s.kind !== "calls");
+      const worst = Math.max(0, ...(zz.devices || []).map(zbLevel), ...open.map(s => sevRank[s.severity] ?? 0));
+      const [x, y, w, h] = gmZoneBox(z);
+      zones += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${worst >= 2 ? `color-mix(in srgb, ${LVL_COL[worst]} 9%, transparent)` : "none"}" stroke="${worst ? LVL_COL[worst] : "var(--gm-zone)"}" stroke-width="${worst >= 2 ? 3 : 1.6}" stroke-dasharray="${worst >= 2 ? "none" : "7 6"}" class="${worst >= 3 ? "gm-hot" : ""}"/>`;
+      const tag = `${z} · ${zz.name || ""}`, tw = 14 + tag.length * 6.6;
+      zones += `<g><title>${esc(z)} ${esc(zz.name || "")}: ${open.length} open situation(s)${zz.dispatches ? `, ${zz.dispatches} unit(s) out` : ""}</title><rect x="${x + 6}" y="${y - 10}" width="${tw}" height="20" rx="10" fill="${worst ? LVL_COL[worst] : "var(--gm-tag)"}"/>
+        <text x="${x + 13}" y="${y + 4}" class="gm-tag-t ${worst ? "on" : ""}">${esc(tag)}</text></g>`;
+      for (const d of zz.devices || []) {
+        const key = String(d.id).split("-")[1], p = gmDevPos(z, key); if (!p) continue;
+        pos[d.id] = p;
+        const t = ZB_TYPES[d.family] || {}, lv = zbLevel(d), act = t.act ? (d.actuator_state || {})[t.act] : null;
+        const contained = (d.status && d.status !== "ok") || blocked[d.id], quar = q[d.id] || d.status === "quarantined";
+        const abn = act && !["normal", "half", "grid_a"].includes(act);
+        const tip = `${d.id} ${t.name || d.family}: ${d.value ?? "–"} ${t.unit || ""}${act ? " · " + act : ""}${contained ? " · " + (d.status && d.status !== "ok" ? d.status : "not used: " + blocked[d.id]) : ""}${quar ? " · quarantined by the Guardian" : ""}`;
+        if (d.family === "traffic_camera") {
+          const rc = GM_ROAD[act];
+          if (rc) { // the four street pieces around the crossing take the state of the signal
+            const P2 = GM.P / 2;
+            roads += `<path d="M${p.x - P2} ${p.y} H${p.x + P2} M${p.x} ${p.y - P2} V${p.y + P2}" stroke="${rc}" stroke-width="10" stroke-linecap="round" opacity=".55" class="${act === "green_wave" ? "gm-flow" : ""}"><title>${esc(d.id)}: ${esc(act.replace(/_/g, " "))}</title></path>`;
+          }
+          const lamp = act === "green_wave" ? ["#3a3f48", "#3a3f48", "#34c759"] : act === "all_red" ? ["#ff453a", "#3a3f48", "#3a3f48"] : act === "red_restriction" ? ["#ff453a", "#ffb020", "#3a3f48"] : ["#3a3f48", "#3a3f48", "#34c759"];
+          devs += `<g class="gm-dev"><title>${esc(tip)}</title><rect x="${p.x - 7}" y="${p.y - 17}" width="14" height="34" rx="4" fill="#111821" stroke="${quar ? "var(--critical)" : contained ? "var(--muted)" : lv ? LVL_COL[lv] : "#5b6779"}" stroke-width="${quar || lv ? 2.2 : 1}"/>
+            ${lamp.map((c, i) => `<circle cx="${p.x}" cy="${p.y - 10 + i * 10}" r="3.6" fill="${contained ? "#3a3f48" : c}"/>`).join("")}
+            <rect x="${p.x + 9}" y="${p.y - 22}" width="${10 + key.length * 6}" height="13" rx="3" fill="var(--gm-label)"/><text x="${p.x + 14}" y="${p.y - 12}" class="gm-dk">${esc(d.id)}</text>
+            ${quar ? `<text x="${p.x - 18}" y="${p.y - 12}" class="gm-q">Q</text>` : ""}${contained ? `<line x1="${p.x - 9}" y1="${p.y - 19}" x2="${p.x + 9}" y2="${p.y + 19}" stroke="var(--muted)" stroke-width="2"/>` : ""}</g>`;
+          continue;
+        }
+        const glyph = { water_level: "W", power_load: "⚡", air_quality: "A", emergency_call: "☎", seismic: "S", waste_bin: "B" }[d.family] || "?";
+        const fill = contained ? "var(--sunken)" : lv > 0 ? LVL_COL[lv] : "var(--ok)";
+        devs += `<g class="gm-dev"><title>${esc(tip)}</title>
+          ${lv >= 2 && !contained ? `<circle cx="${p.x}" cy="${p.y}" r="13" fill="none" stroke="${LVL_COL[lv]}" class="gm-ring"/>` : ""}
+          <circle cx="${p.x}" cy="${p.y}" r="9.5" fill="${fill}" stroke="${quar ? "var(--critical)" : "var(--gm-dev-l)"}" stroke-width="${quar ? 3 : 1.5}"/>
+          <text x="${p.x}" y="${p.y + 3.6}" text-anchor="middle" class="gm-glyph">${glyph}</text>
+          <text x="${p.mark ? p.x + 13 : p.x}" y="${p.mark ? p.y + 4 : p.y + 22}" text-anchor="${p.mark ? "start" : "middle"}" class="gm-dv">${d.value == null ? "" : fmt(Number(d.value), Number(d.value) < 10 ? 1 : 0)}</text>
+          ${abn ? `<circle cx="${p.x + 8}" cy="${p.y - 8}" r="4" fill="var(--focus)" stroke="#fff" stroke-width="1"><title>${esc(act)}</title></circle>` : ""}
+          ${quar ? `<text x="${p.x - 19}" y="${p.y - 6}" class="gm-q">Q</text>` : ""}
+          ${contained ? `<line x1="${p.x - 9}" y1="${p.y - 9}" x2="${p.x + 9}" y2="${p.y + 9}" stroke="var(--muted)" stroke-width="2"/>` : ""}</g>`;
+      }
+      // incidents: a pulsing ring at the device that raised it (or the zone centre) and a pill
+      open.slice(0, 3).forEach((s, i) => {
+        const near = { air: "aq1", fire: "aq1", fire_queued: "aq1", flood: "wl1", valve_fault: "wl1", overload: "pl1", accident: "ec1", calls: "ec1",
+          jam: "tc1", wave: "tc1", earthquake: "ss1", tremor: "ss1", bins: "bn1", bin_full: "bn1" }[s.kind];
+        const src = pos[s.source] || pos[`z${z.slice(-1)}-${near}`] || (() => { const [cx, cy] = gmZoneCenter(z); return { x: cx, y: cy }; })();
+        const col = (CB_AXES[s.axis] || {}).hue || "var(--muted)";
+        const label = `${SIT_LABEL[s.kind] || s.kind}${s.status === "contained" ? " · handled" : ""}`, w2 = 16 + label.length * 6.6;
+        const [zx, zy, zw, zh] = gmZoneBox(z), px = zx + zw - w2 - 8, py = zy + zh - 26 - i * 23;
+        sits += `<g class="mp-sit" data-sit="${esc(s.id)}"><title>${esc(s.title)}: ${esc(s.reason)}</title>
+          ${s.status === "contained" ? "" : `<circle cx="${src.x}" cy="${src.y}" r="22" fill="none" stroke="${col}" stroke-width="3" class="gm-inc"/>`}
+          <rect x="${px}" y="${py}" width="${w2}" height="19" rx="9.5" fill="${col}" opacity="${s.status === "contained" ? 0.6 : 0.96}"/><text x="${px + 9}" y="${py + 13.5}" class="gm-sit-t">${esc(label)}</text></g>`;
+      });
+    }
+    // the Brain's commands of the last 30 s: an arc from City Brain HQ to the device (or the zone for a dispatch)
+    const hub = (() => { const { c, r } = gmCell("E5"), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B / 2 - 6]; })();
+    const seen = new Set();
+    for (const a of (m.actions || []).map(x => x.action).filter(a => a && a.ts && now - Date.parse(a.ts) < 30000).slice(-16)) {
+      const t = a.target || {}, z = t.zone_id || (a.location || {}).zone || ("zone-" + String(t.device_id || "z?")[1]);
+      const tgt = pos[t.device_id] || (GM_ZONES[z] ? (() => { const [cx, cy] = gmZoneCenter(z); return { x: cx, y: cy }; })() : null);
+      const k = t.device_id || z; if (!tgt || seen.has(k)) continue; seen.add(k);
+      const op = Math.max(0.3, 1 - (now - Date.parse(a.ts)) / 30000), col = (CB_AXES[a.agent] || {}).hue || "var(--text-2)";
+      const [x1, y1] = hub, mx = (x1 + tgt.x) / 2, my = (y1 + tgt.y) / 2 - Math.max(40, Math.hypot(tgt.x - x1, tgt.y - y1) * .25);
+      cmds += `<g opacity="${op.toFixed(2)}"><title>${esc(a.agent)}: ${esc(actLabel(a))} because ${esc(a.reason)}</title>
+        <path d="M${x1} ${y1} Q${mx} ${my} ${tgt.x} ${tgt.y}" fill="none" stroke="${col}" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#gm-arrow)" class="gm-cmd"/></g>`;
+    }
+    return `<g class="gm-roads">${roads}</g><g>${zones}</g><g>${cmds}</g><g>${devs}</g><g>${sits}</g>`;
+  }
+  // ------------------------------------------------------------------ what is really happening in the city, drawn
+  // where it happens: the events the running scenario put on the city (fire, flood, crash, quake, overload, bins,
+  // rush hour, tampered devices), traffic that follows the cameras, and units that drive the streets to the spot.
+  // Intensity follows the sensors (water level, AQI, flow, load); an event fades when the Brain's situation is over.
+  const FX_SIT = { traffic_accident: ["accident"], fire: ["fire", "fire_queued"], rain_storm: ["flood"], grid_overload: ["overload"],
+    air_hazard: ["air"], earthquake: ["earthquake", "tremor"], bin_fill: ["bins", "bin_full"], rush_hour: ["jam"] };
+  const FX_SPOT = { traffic_accident: "tc1", fire: "aq1", rain_storm: "wl1", grid_overload: "pl1", air_hazard: "aq1", earthquake: "ss1", bin_fill: "bn1", rush_hour: "tc1" };
+  function gmSpot(z, key) {            // the centre of a device's block, or its crossing
+    const spot = (GM_DEV[z] || {})[key]; if (!spot) { const [x, y] = gmZoneCenter(z); return { x, y, cross: false }; }
+    if (spot[0] === "+") { const { c, r } = gmCell(spot.slice(1)), [x, y] = gmCross(c, r); return { x, y, cross: true }; }
+    const { c, r } = gmCell(spot), [x, y] = gmBlock(c, r); return { x: x + GM.B / 2, y: y + GM.B / 2, cross: false };
+  }
+  const gmVal = (m, id) => { for (const z of ZONE_IDS) for (const d of ((m.zones[z] || {}).devices || [])) if (d.id === id) return d; return null; };
+  // the events on the city now: from the running scenario's steps, ended once the Brain closed the matching situation
+  function gmEvents(m, st) {
+    if (!m || !m.zones || !st || !st.running || !(st.running.state === "running" || st.running.state === "starting")) return [];
+    const t = Number(st.running.t) || 0, out = [];
+    (st.steps || []).forEach((s, i) => {
+      if ((s.at || 0) > t) return;
+      if (s.do === "inject_event") {
+        const z = s.zone_id; if (!GM_ZONES[z]) return;
+        if (t > (s.at || 0) + (Number(s.duration_s) || 900)) return;
+        const sits = ((m.zones[z] || {}).situations || []).filter(x => (FX_SIT[s.type] || []).includes(x.kind));
+        const over = sits.length && sits.every(x => x.status === "resolved") && Date.parse(sits[0].updated || 0) > 0;
+        const handled = sits.some(x => x.status === "contained");
+        const key = s.device_id ? String(s.device_id).split("-")[1] : FX_SPOT[s.type];
+        out.push({ i, type: s.type, z, dev: s.device_id || `z${z.slice(-1)}-${key}`, key, spot: gmSpot(z, key), over, handled, intensity: Number(s.intensity) || 1 });
+      } else if (s.do === "inject_attack" && s.target_device_id) {
+        const z = "zone-" + String(s.target_device_id)[1], key = String(s.target_device_id).split("-")[1];
+        if (GM_ZONES[z]) out.push({ i, type: "attack", cap: s.capability, z, dev: s.target_device_id, key, spot: gmSpot(z, key) });
+      }
+    });
+    return out;
+  }
+  const r1 = (a, b) => (a + b * 7919) % 97 / 97;   // stable pseudo random from two ints
+  function fxFire(e, m) {
+    const { x, y } = e.spot, aq = Number((gmVal(m, `z${e.z.slice(-1)}-aq1`) || {}).value) || 120;
+    const k = e.over ? 0 : e.handled ? 0.55 : Math.min(1.4, 0.7 + aq / 300);
+    let g = `<g class="fx-fire"><title>Fire in ${esc(e.z)}${e.handled ? ", the fire crew is on it" : ""}</title>`;
+    g += `<rect x="${x - 38}" y="${y - 38}" width="76" height="76" rx="6" fill="#2a1208" opacity="${e.over ? .35 : .75}"/>`;
+    if (k > 0) {
+      g += `<circle cx="${x}" cy="${y}" r="${44 * k}" fill="url(#fx-glow)" class="fx-flicker"/>`;
+      for (let j = 0; j < 5; j++) {
+        const fx = x - 22 + j * 11, h = (22 + r1(j, 3) * 18) * k, d = `M${fx - 7} ${y + 14} Q${fx - 9} ${y + 14 - h * .5} ${fx} ${y + 14 - h} Q${fx + 9} ${y + 14 - h * .5} ${fx + 7} ${y + 14} Z`;
+        g += `<path d="${d}" fill="${j % 2 ? "#ffb020" : "#ff5a1f"}" class="fx-flame" style="animation-delay:${-j * .17}s"/>`;
+      }
+      g += `<path d="M${x - 10} ${y + 14} Q${x} ${y - 10 * k} ${x + 10} ${y + 14} Z" fill="#fff3a0" class="fx-flame" style="animation-delay:-.3s"/>`;
+    }
+    for (let j = 0; j < 6; j++)   // smoke rising and drifting with the wind
+      g += `<circle cx="${x - 8 + j * 4}" cy="${y - 10}" r="${10 + j * 2}" fill="#5b5f66" opacity="0"><animate attributeName="cy" from="${y - 10}" to="${y - 120}" dur="4.5s" begin="${-j * .75}s" repeatCount="indefinite"/>
+        <animate attributeName="cx" from="${x - 8 + j * 4}" to="${x + 40 + j * 4}" dur="4.5s" begin="${-j * .75}s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="${e.over ? "0;.25;0" : ".55;.35;0"}" dur="4.5s" begin="${-j * .75}s" repeatCount="indefinite"/></circle>`;
+    if (e.handled) g += `<g class="fx-spray"><path d="M${x + 46} ${y + 30} Q${x + 30} ${y - 10} ${x + 4} ${y - 4}" stroke="#7cc7ff" stroke-width="4" fill="none" stroke-dasharray="4 5" class="fx-water"/>
+        <path d="M${x - 46} ${y + 30} Q${x - 30} ${y - 10} ${x - 4} ${y - 4}" stroke="#7cc7ff" stroke-width="4" fill="none" stroke-dasharray="4 5" class="fx-water"/></g>`;
+    return g + `</g>`;
+  }
+  function fxFlood(e, m) {
+    const n = e.z.slice(-1), lv = Math.max(...["wl1", "wl2"].map(k => Number((gmVal(m, `z${n}-${k}`) || {}).value) || 0));
+    const k = e.over ? 0 : Math.max(0, Math.min(1.3, (lv - 5) / 3));     // 5 m dry, 8 m deep water
+    const [zx, zy, zw, zh] = gmZoneBox(e.z);
+    let g = `<g class="fx-flood"><title>Storm over ${esc(e.z)}: water ${lv.toFixed(1)} m</title>`;
+    if (!e.over) {                       // rain over the whole zone
+      g += `<g clip-path="url(#fx-clip-${esc(e.z)})" opacity=".55">`;
+      for (let j = 0; j < 46; j++) {
+        const rx = zx + r1(j, 1) * zw, ry = zy + r1(j, 2) * zh;
+        g += `<line x1="${rx}" y1="${ry}" x2="${rx - 5}" y2="${ry + 14}" stroke="#9fd0ff" stroke-width="1.4"><animateTransform attributeName="transform" type="translate" from="0 -40" to="-12 ${zh * .5}" dur="${.7 + r1(j, 5) * .5}s" begin="${-r1(j, 7)}s" repeatCount="indefinite"/></line>`;
+      }
+      g += `</g>`;
+    }
+    if (k > 0) for (const key of ["wl1", "wl2"]) {   // water spreading over the streets around each water sensor
+      const s = gmSpot(e.z, key), rr = 30 + 70 * k;
+      g += `<ellipse cx="${s.x}" cy="${s.y + 30}" rx="${rr * 1.3}" ry="${rr * .8}" fill="#2f7fd0" opacity="${.25 + .3 * k}" class="fx-ripple"/>
+        <ellipse cx="${s.x}" cy="${s.y + 30}" rx="${rr * .8}" ry="${rr * .5}" fill="#4b9be6" opacity="${.25 + .25 * k}"/>`;
+    }
+    return g + `</g>`;
+  }
+  function fxCrash(e, m) {
+    const x = e.spot.x - 34, y = e.spot.y;          // on the west approach, just before the junction
+    if (e.over) return `<g opacity=".5"><title>Crash cleared</title><circle cx="${x}" cy="${y}" r="6" fill="#ffb020"/></g>`;
+    return `<g class="fx-crash"><title>Crash at ${esc(e.dev)}: the junction is blocked</title>
+      <circle cx="${x}" cy="${y}" r="30" fill="#ff8a00" opacity=".22" class="fx-blink"/><g transform="translate(${x} ${y}) scale(1.5) translate(${-x} ${-y})">
+      <g transform="translate(${x - 9} ${y - 3}) rotate(28)"><rect x="-10" y="-5.5" width="20" height="11" rx="2" fill="#d9dee7" stroke="#111"/><rect x="4" y="-5.5" width="6" height="11" fill="#8a8f98"/></g>
+      <g transform="translate(${x + 8} ${y + 5}) rotate(-64)"><rect x="-10" y="-5.5" width="20" height="11" rx="2" fill="#c9372c" stroke="#111"/><rect x="-10" y="-5.5" width="6" height="11" fill="#7a1f19"/></g>
+      ${[0, 1, 2, 3, 4].map(j => `<circle cx="${x - 12 + j * 6}" cy="${y + 12 - j * 3}" r="1.6" fill="#cfd5dd"/>`).join("")}
+      <path d="M${x + 18} ${y - 28} l9 16 h-18 z" fill="#ffb020" stroke="#111"/><text x="${x + 18}" y="${y - 15}" text-anchor="middle" class="fx-t">!</text>
+      <circle cx="${x - 16}" cy="${y - 8}" r="3" fill="#ff8a00" class="fx-blink"/><circle cx="${x + 16}" cy="${y + 10}" r="3" fill="#ff8a00" class="fx-blink" style="animation-delay:-.4s"/></g></g>`;
+  }
+  function fxOverload(e, m) {
+    const n = e.z.slice(-1), d = gmVal(m, `z${n}-pl1`) || {}, load = Number(d.value) || 0, shed = ((d.actuator_state || {}).grid_state) === "shed";
+    const { x, y } = e.spot; let g = `<g class="fx-power"><title>${esc(e.z)} substation ${load.toFixed(0)} MW${shed ? ", load shed: part of the zone is without power" : ""}</title>`;
+    if (load > 100 && !e.over) for (let j = 0; j < 3; j++)
+      g += `<path d="M${x - 14 + j * 14} ${y - 30} l-6 12 h8 l-6 14" stroke="#ffe066" stroke-width="2.5" fill="none" class="fx-spark" style="animation-delay:${-j * .2}s"/>`;
+    if (load > 108 && !e.over) g += `<circle cx="${x}" cy="${y}" r="38" fill="none" stroke="#ffe066" stroke-width="2" class="fx-inc"/>`;
+    if (shed) {                         // rolling blackout: half of the zone's blocks go dark
+      const [a, b, c2, d2] = GM_ZONES[e.z].r;
+      for (let r = b; r <= d2; r++) for (let c = a; c <= c2; c++) if ((r + c) % 2 === 0) {
+        const [bx, by] = gmBlock(c, r);
+        g += `<rect x="${bx}" y="${by}" width="${GM.B}" height="${GM.B}" rx="6" fill="#020407" opacity=".62"/>`;
+      }
+      const [cx, cy] = gmZoneCenter(e.z);
+      g += `<rect x="${cx - 70}" y="${cy - 12}" width="140" height="24" rx="12" fill="#111821" stroke="#ffe066"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" class="fx-t" style="fill:#ffe066">⚡ load shed: power cut</text>`;
+    }
+    return g + `</g>`;
+  }
+  function fxQuake(e, m) {
+    const [zx, zy, zw, zh] = gmZoneBox(e.z), mmi = Number((gmVal(m, `z${e.z.slice(-1)}-ss1`) || {}).value) || 0;
+    if (e.over) return "";
+    let g = `<g class="fx-quake ${mmi >= 5 ? "strong" : ""}"><title>Earthquake: ${esc(e.z)} shaking at MMI ${mmi.toFixed(1)}</title>`;
+    for (let j = 0; j < 7; j++) {
+      const cx = zx + 30 + r1(j, 11) * (zw - 60), cy = zy + 30 + r1(j, 13) * (zh - 60);
+      g += `<path d="M${cx} ${cy} l12 6 l-6 10 l14 8 l-4 12" stroke="#1a1208" stroke-width="2.5" fill="none" opacity=".85"/>
+        <circle cx="${cx + 10}" cy="${cy + 18}" r="14" fill="#a08b6a" opacity=".3" class="fx-dust" style="animation-delay:${-j * .4}s"/>`;
+    }
+    return g + `</g>`;
+  }
+  function fxBins(e, m) {
+    const n = e.z.slice(-1); let g = "";
+    for (const key of ["bn1", "bn2"]) {
+      const d = gmVal(m, `z${n}-${key}`); if (!d) continue;
+      const v = Number(d.value) || 0; if (v < 75) continue;
+      const s = gmSpot(e.z, key), k = Math.min(1.5, (v - 70) / 25);
+      g += `<g><title>${esc(d.id)} ${v.toFixed(0)} % full</title>${[0, 1, 2, 3, 4, 5].map(j => `<circle cx="${s.x + 20 + (j % 3) * 7 * k}" cy="${s.y + 24 - Math.floor(j / 3) * 6 * k}" r="${3 + 2 * k}" fill="${["#6b5a3a", "#3f6a55", "#8a6d3b"][j % 3]}"/>`).join("")}
+        <rect x="${s.x + 14}" y="${s.y + 18}" width="${10}" height="14" rx="2" fill="#2fb7a3" stroke="#111"/></g>`;
+    }
+    return g;
+  }
+  function fxAttack(e) {
+    const { x, y } = e.spot, lab = { device_physical: "sensor tampered", sensor_fault: "sensor fault", device_key: "stolen key", rogue: "rogue device", link: "link attacked", actuator: "actuator hijacked" }[e.cap] || e.cap;
+    const w = 14 + lab.length * 6.2;
+    return `<g class="fx-attack"><title>Attack on ${esc(e.dev)}: ${esc(lab)}</title><circle cx="${x}" cy="${y}" r="20" fill="none" stroke="#ff3b6b" stroke-width="2" stroke-dasharray="3 3" class="fx-glitch"/>
+      <rect x="${x - w / 2}" y="${y + 24}" width="${w}" height="16" rx="8" fill="#ff3b6b"/><text x="${x}" y="${y + 35.5}" text-anchor="middle" class="fx-t" style="fill:#fff">☠ ${esc(lab)}</text></g>`;
+  }
+  function gmFx(m, st) {
+    if (!m || !m.zones) return { svg: "", key: "" };
+    const ev = gmEvents(m, st); let g = "";
+    for (const e of ev) {
+      if (e.type === "fire") g += fxFire(e, m);
+      else if (e.type === "rain_storm") g += fxFlood(e, m);
+      else if (e.type === "traffic_accident") g += fxCrash(e, m);
+      else if (e.type === "grid_overload") g += fxOverload(e, m);
+      else if (e.type === "earthquake") g += fxQuake(e, m);
+      else if (e.type === "bin_fill") g += fxBins(e, m);
+      else if (e.type === "air_hazard") { const [cx, cy] = gmZoneCenter(e.z); g += `<g opacity=".5">${[0, 1, 2, 3].map(j => `<circle cx="${cx - 60 + j * 40}" cy="${cy - 20 + (j % 2) * 30}" r="50" fill="#8c7b5a" class="fx-dust"/>`).join("")}</g>`; }
+      else if (e.type === "attack") g += fxAttack(e);
+    }
+    // smog: wherever the air is bad, a brown haze over the block of the air sensor (fire smoke, traffic)
+    for (const z of ZONE_IDS) {
+      const d = gmVal(m, `z${z.slice(-1)}-aq1`); const v = d ? Number(d.value) || 0 : 0; if (v < 140) continue;
+      const s = gmSpot(z, "aq1"), k = Math.min(1, (v - 140) / 80);
+      g += `<g pointer-events="none" opacity="${(.18 + .3 * k).toFixed(2)}">${[0, 1, 2].map(j => `<circle cx="${s.x - 40 + j * 40}" cy="${s.y - 30 + (j % 2) * 18}" r="${46 + 20 * k}" fill="#7a6a4c" class="fx-drift" style="animation-delay:${-j * 2}s"/>`).join("")}</g>`;
+    }
+    return { svg: g, key: g.length + ":" + ev.map(e => e.type + e.z + e.over + e.handled).join("|") };
+  }
+
+  // traffic at each camera: queued (stopped, brake lights) at a red, closed or blocked junction; flowing fast on a
+  // green wave; the number of cars follows the camera's flow
+  function gmTraffic(m, st) {
+    if (!m || !m.zones) return { key: "", svg: "" };
+    const crashes = new Set(gmEvents(m, st).filter(e => e.type === "traffic_accident" && !e.over).map(e => e.dev));
+    let g = "", key = "";
+    for (const z of ZONE_IDS) for (const d of ((m.zones[z] || {}).devices || [])) {
+      if (d.family !== "traffic_camera") continue;
+      const p = gmSpot(z, String(d.id).split("-")[1]); if (!p.cross) continue;
+      const flow = Number(d.value) || 0, act = (d.actuator_state || {}).signal_plan || "normal";
+      const stopped = act === "all_red" || act === "red_restriction" || crashes.has(d.id);
+      const n = Math.max(1, Math.min(9, Math.round((stopped ? Math.max(flow, 90) : flow) / 18)));
+      const fast = act === "green_wave", col = ["#d9dee7", "#e0b341", "#6aa6e8", "#9aa5b4", "#cf5f5f"];
+      key += `${d.id}:${act}:${n}:${stopped}|`;
+      if (stopped) {   // a queue waiting on the west and north approaches
+        for (let j = 0; j < n; j++) {
+          const hx = p.x - (crashes.has(d.id) ? 72 : 22) - j * 11, vy = p.y - 22 - j * 11;
+          g += `<g><rect x="${hx - 4.5}" y="${p.y + 1.5}" width="9" height="5" rx="1.5" fill="${col[j % 5]}"/><circle cx="${hx - 4}" cy="${p.y + 4}" r="1.3" fill="#ff3b30"/></g>`;
+          if (j < n - 2) g += `<g><rect x="${p.x - 6.5}" y="${vy - 4.5}" width="5" height="9" rx="1.5" fill="${col[(j + 2) % 5]}"/><circle cx="${p.x - 4}" cy="${vy - 4}" r="1.3" fill="#ff3b30"/></g>`;
+        }
+        g += `<title>${esc(d.id)}: traffic stopped (${act === "normal" ? "junction blocked" : act.replace(/_/g, " ")}), ${fmt(flow)} veh/min</title>`;
+      } else {          // cars driving through the crossing, both ways
+        const L = GM.P * 1.5, dur = fast ? 2.2 : flow > 120 ? 6 : 4;
+        for (let j = 0; j < n; j++) {
+          const h = j % 2 === 0, back = j % 4 >= 2, lane = back ? -4 : 4;
+          const path = h ? `M${p.x + (back ? L : -L)} ${p.y + lane} H${p.x + (back ? -L : L)}` : `M${p.x + lane} ${p.y + (back ? L : -L)} V${p.y + (back ? -L : L)}`;
+          g += `<rect x="-4.5" y="-2.5" width="9" height="5" rx="1.5" fill="${col[j % 5]}"${fast ? ' stroke="#34c759" stroke-width=".8"' : ""}><animateMotion dur="${dur}s" begin="${-(j / n) * dur}s" repeatCount="indefinite" rotate="auto" path="${path}"/></rect>`;
+        }
+      }
+    }
+    return { key, svg: g };
+  }
+
+  // units on their way: drive from the nearest station along the streets to the zone; redrawn only when the set changes
+  function gmUnits(m, st) {
+    if (!m || !m.zones) return { key: "", svg: "" };
+    const ev = gmEvents(m, st), out = [];
+    for (const z of ZONE_IDS) {
+      const zz = m.zones[z] || {}, n = zz.dispatches || 0; if (!n) continue;
+      const pri = ["fire", "fire_queued", "earthquake", "flood", "accident", "bins", "bin_full", "calls"];
+      const sit = (zz.situations || []).filter(s => s.status !== "resolved" && GM_UNIT[s.kind]).sort((a, b) => pri.indexOf(a.kind) - pri.indexOf(b.kind))[0];
+      const [kind, col, name] = GM_UNIT[sit ? sit.kind : "accident"];
+      // where to: the event of this zone if the scenario put one there, else the middle of the zone
+      const e = ev.find(x => x.z === z && x.type !== "attack" && x.type !== "rain_storm") || ev.find(x => x.z === z);
+      const [tx, ty] = e ? [e.spot.x, e.spot.y] : gmZoneCenter(z);
+      let ex = GM.O + Math.round((tx - GM.O) / GM.P) * GM.P, ey = GM.O + Math.round((ty - GM.O) / GM.P) * GM.P;
+      const rt = ((m.routes || {})[z] || {});            // the Brain's A* route (pollution engine): station -> crossings
+      const way = rt.ok && rt.nodes && rt.nodes.length ? rt.nodes.map(([c, r]) => gmCross(c, r)) : null;
+      if (way) [ex, ey] = way[way.length - 1];
+      const sts = Object.entries(GM_MARKS).filter(([, v]) => v[0] === kind).map(([id]) => { const { c, r } = gmCell(id), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B + GM.S / 2]; })
+        .sort((a, b) => Math.hypot(a[0] - tx, a[1] - ty) - Math.hypot(b[0] - tx, b[1] - ty));
+      for (let i = 0; i < Math.min(n, 3); i++) {
+        const px = ex + (i - 1) * 16 + 10, py = ey + 12;           // park beside the spot, side by side
+        if (way) {
+          const st0 = rt.station_block ? (() => { const { c, r } = gmCell(rt.station_block), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B + GM.S / 2]; })() : way[0];
+          const d = `M${st0[0]} ${st0[1]} ` + way.map(([x, y]) => `L${x} ${y}`).join(" ") + ` L${px} ${py}`;
+          const len = way.reduce((a, p, k) => a + (k ? Math.hypot(p[0] - way[k - 1][0], p[1] - way[k - 1][1]) : 0), 60);
+          out.push({ z, i, d, col, name: `${rt.unit || name} from ${rt.station}`, kind, dur: Math.max(2.5, len / 140).toFixed(1), astar: true,
+            why: rt.avoided && rt.avoided.length ? `A* route, goes around ${rt.avoided.join(", ")}` : `A* route, ${rt.length_m} m, about ${Math.round(rt.cost_s)} s` });
+          continue;
+        }
+        const [sx, sy] = sts[i % Math.max(1, sts.length)] || [ex, ey];
+        const d = `M${sx} ${sy} H${ex} V${ey} L${px} ${py}`, len = Math.abs(ex - sx) + Math.abs(ey - sy) + 20;
+        out.push({ z, i, d, col, name, kind, dur: Math.max(2.5, len / 140).toFixed(1) });
+      }
+    }
+    const key = out.map(u => u.z + u.i + u.col + u.d).join("|");
+    const svg = out.map(u => `<g><title>${esc(u.name)} sent to ${esc(u.z)} by the City Brain${u.why ? " · " + esc(u.why) : ""}</title><path d="${u.d}" fill="none" stroke="${u.col}" stroke-width="${u.astar ? 3.5 : 2}" stroke-dasharray="${u.astar ? "7 5" : "3 5"}" opacity="${u.astar ? ".8" : ".45"}" stroke-linejoin="round"/>
+      <g><rect x="-11" y="-6" width="22" height="12" rx="2.5" fill="${u.col}" stroke="#111" stroke-width="1"/>
+        ${u.kind === "fire" ? `<rect x="-7" y="-1" width="14" height="2" fill="#c9cdd3"/>` : u.kind === "hospital" ? `<path d="M-2 -4h4v3h3v2h-3v3h-4v-3h-3v-2h3z" fill="#e5484d"/>` : `<rect x="-8" y="-4" width="9" height="8" fill="#1f7f73"/>`}
+        <circle cx="7" cy="-4" r="2.4" fill="#4aa3ff" class="gm-siren"/><circle cx="7" cy="4" r="2.4" fill="#ff453a" class="gm-siren" style="animation-delay:-.25s"/>
+        <animateMotion dur="${u.dur}s" fill="freeze" rotate="auto" path="${u.d}"/></g></g>`).join("");
+    return { key, svg };
+  }
+  function gmMount(host) {
+    const W = GM.W;
+    host.innerHTML = `<div id="gm-banner"></div><div class="gm-wrap"><svg class="grid-map" id="gm-svg" viewBox="0 0 ${W} ${W}" role="img" aria-label="Grid city map of the mock zones">
+        <defs><radialGradient id="fx-glow"><stop offset="0" stop-color="#ff8a00" stop-opacity=".75"/><stop offset="1" stop-color="#ff3b00" stop-opacity="0"/></radialGradient>
+          ${ZONE_IDS.map(z => { const [x, y, w, h] = gmZoneBox(z); return `<clipPath id="fx-clip-${z}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath>`; }).join("")}
+          <marker id="gm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text)"/></marker></defs>
+        <g id="gm-static">${gmStatic()}</g><g id="gm-traffic"></g><g id="gm-fx"></g><g id="gm-live"></g><g id="gm-units"></g><g id="gm-vision"></g><g id="gm-story-l"></g></svg>
+      <div class="gm-zoom"><button type="button" data-gmz="in" aria-label="Zoom in">+</button><button type="button" data-gmz="out" aria-label="Zoom out">−</button><button type="button" data-gmz="reset" aria-label="Show the whole city">⤢</button><button type="button" data-gmz="follow" aria-label="Follow the scenario" title="Follow the scenario: zoom on its zones while it plays" aria-pressed="true">◎</button></div></div>`;
+    const svg = host.querySelector("svg");
+    S.gm = S.gm || { x: 0, y: 0, w: W };
+    const apply = () => svg.setAttribute("viewBox", `${S.gm.x} ${S.gm.y} ${S.gm.w} ${S.gm.w}`);
+    const zoom = (f, cx = S.gm.x + S.gm.w / 2, cy = S.gm.y + S.gm.w / 2) => {
+      const w = Math.min(W, Math.max(W / 5, S.gm.w * f));
+      S.gm.x = Math.min(W - w, Math.max(0, cx - (cx - S.gm.x) * w / S.gm.w)); S.gm.y = Math.min(W - w, Math.max(0, cy - (cy - S.gm.y) * w / S.gm.w)); S.gm.w = w; apply();
+    };
+    host.querySelector(".gm-zoom").addEventListener("click", e => {
+      const b = e.target.closest("[data-gmz]"); if (!b) return;
+      if (b.dataset.gmz === "follow") { S.gmFollow = S.gmFollow === false; b.setAttribute("aria-pressed", String(S.gmFollow)); S.gmFollowKey = null; if (!S.gmFollow) { S.gm = { x: 0, y: 0, w: W }; apply(); } gmUpdate(S.cb.map); return; }
+      S.gmFollow = false; host.querySelector('[data-gmz="follow"]').setAttribute("aria-pressed", "false");
+      if (b.dataset.gmz === "reset") { S.gm = { x: 0, y: 0, w: W }; apply(); } else zoom(b.dataset.gmz === "in" ? 0.7 : 1 / 0.7);
+    });
+    let drag = null;
+    svg.addEventListener("pointerdown", e => { if (S.gm.w >= W) return; drag = { x: e.clientX, y: e.clientY, gx: S.gm.x, gy: S.gm.y }; svg.setPointerCapture(e.pointerId); });
+    svg.addEventListener("pointermove", e => {
+      if (!drag) return; const k = S.gm.w / svg.getBoundingClientRect().width;
+      S.gm.x = Math.min(W - S.gm.w, Math.max(0, drag.gx - (e.clientX - drag.x) * k)); S.gm.y = Math.min(W - S.gm.w, Math.max(0, drag.gy - (e.clientY - drag.y) * k)); apply();
+    });
+    svg.addEventListener("pointerup", () => { drag = null; });
+    S.gmApply = apply;
+    if (S.gmFollow === false) host.querySelector('[data-gmz="follow"]').setAttribute("aria-pressed", "false");
+    apply();
+  }
+  // follow the scenario: while one plays, the map zooms on its zones (the zoom buttons hand control back to the user)
+  function gmFollow(st) {
+    if (S.gmFollow === false || !S.gmApply) return;
+    const r = st && st.running, on = r && (r.state === "running" || r.state === "starting") && (st.zones || []).length;
+    const key = on ? st.zones.join(",") : "all";
+    if (S.gmFollowKey === key) return;
+    S.gmFollowKey = key;
+    if (!on) { S.gm = { x: 0, y: 0, w: GM.W }; S.gmApply(); return; }
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const z of st.zones) { if (!GM_ZONES[z]) continue; const [x, y, w, h] = gmZoneBox(z); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); }
+    const w = Math.min(GM.W, Math.max(560, Math.max(x1 - x0, y1 - y0) + 70)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    S.gm = { x: Math.min(GM.W - w, Math.max(0, cx - w / 2)), y: Math.min(GM.W - w, Math.max(0, cy - w / 2)), w };
+    S.gmApply();
+  }
+  function gmUpdate(m) {
+    const live = $("gm-live"), units = $("gm-units"); if (!live) return;
+    gmFollow(S.cb.story);
+    const html = gmLive(m);
+    if (live._html !== html) { live.innerHTML = html; live._html = html; }
+    const u = gmUnits(m, S.cb.story);
+    if (units._key !== u.key) { units.innerHTML = u.svg; units._key = u.key; }
+    const fx = gmFx(m, S.cb.story), fh = $("gm-fx");
+    if (fh && fh._key !== fx.key) { fh.innerHTML = fx.svg; fh._key = fx.key; }
+    const tr = gmTraffic(m, S.cb.story), th = $("gm-traffic");
+    if (th && th._key !== tr.key) { th.innerHTML = tr.svg; th._key = tr.key; }
+    const vh = $("gm-vision"), vs = gmVision(m);
+    if (vh && vh._html !== vs) { vh.innerHTML = vs; vh._html = vs; }
+  }
+  // what the YOLOv8 model sees on the zones' mock street cameras: the frame, its boxes and the verdict, in the zone
+  function camFrame(r, w, boxes = true) {
+    const [iw, ih] = r.size || [640, 640], k = w / iw, h = Math.round(ih * k);
+    const col = r.fire ? "#ff453a" : "#c9cdd3";
+    const bx = boxes ? (r.detections || []).map(d => { const [x1, y1, x2, y2] = d.box; return `<rect x="${x1 * k}" y="${y1 * k}" width="${(x2 - x1) * k}" height="${(y2 - y1) * k}" fill="none" stroke="${d.label === "Fire" ? "#ff453a" : "#e8e8e8"}" stroke-width="2"/>
+      <rect x="${x1 * k}" y="${y1 * k}" width="${Math.max(50, (d.label.length + 5) * 6.4)}" height="14" fill="${d.label === "Fire" ? "#ff453a" : "#e8e8e8"}"/><text x="${x1 * k + 3}" y="${y1 * k + 11}" font-size="10.5" font-weight="700" fill="#111">${esc(d.label)} ${d.conf.toFixed(2)}</text>`; }).join("") : "";
+    return { h, col, svg: `<image href="/cctv/${esc(r.scene)}/${esc(r.frame)}" width="${w}" height="${h}" preserveAspectRatio="none"/>${bx}` };
+  }
+  function gmVision(m) {
+    const v = m && m.vision; if (!v || !v.last) return "";
+    return Object.entries(v.last).map(([z, r]) => {
+      if (!GM_ZONES[z]) return "";
+      const [x, y, w] = gmZoneBox(z), W = 168, f = camFrame(r, W), px = x + w - W - 10, py = y + 26;
+      const what = r.fire ? `FIRE ${r.fire.toFixed(2)}` : `smoke ${r.smoke.toFixed(2)}`;
+      return `<g class="gm-cam"><title>${esc(r.camera)}: ${esc(r.model)} sees ${esc(what)} (frame ${esc(r.frame)})</title>
+        <rect x="${px - 3}" y="${py - 3}" width="${W + 6}" height="${f.h + 26}" rx="5" fill="#0b1118" stroke="${f.col}" stroke-width="2.5"/>
+        <g transform="translate(${px} ${py})">${f.svg}</g>
+        <circle cx="${px + 8}" cy="${py + f.h + 11}" r="4" fill="#ff453a" class="gm-siren"/>
+        <text x="${px + 16}" y="${py + f.h + 15}" font-size="11" font-weight="700" fill="${f.col}">${esc(r.camera)} · YOLO ${esc(what)}</text></g>`;
+    }).join("");
+  }
+
+  // ------------------------------------------------------------------ the running scenario on the map: its zones in
+  // focus (the rest dimmed), a numbered badge where each step of its story happened, and the story itself beside
+  // the map (same text as the .txt log, from /api/brain/story).
+  const STORY_KIND = { trigger: ["TRIGGER", "#f5b301"], situation: ["SITUATION", "var(--watch)"], hold: ["WATCHING", "var(--watch)"],
+    update: ["UPDATE", "var(--watch)"], closed: ["OVER", "var(--ok)"], decision: ["DECISION", null], conflict: ["CONFLICT", "var(--critical)"],
+    ask: ["ASKS", "#5aa9ff"], guardian: ["GUARDIAN", "#a77bf3"], system: ["SYSTEM", "var(--muted)"], error: ["ERROR", "var(--critical)"],
+    route: ["ROUTE", "#2fb7a3"], ai: ["AI", "#c77dff"] };
+  const storyCol = ln => (STORY_KIND[ln.kind] || [])[1] || (CB_AXES[ln.axis] || {}).hue || "var(--focus)";
+  const storyOn = st => st && st.running && (st.running.state === "running" || st.running.state === "starting" || (st.lines || []).length);
+  function gmStoryPos(ln, pos) {
+    const dev = ln.device || ((ln.commands || [])[0] || {}).device;
+    if (dev && pos[dev]) return pos[dev];
+    if (ln.zone && GM_ZONES[ln.zone]) {        // where the event is: the trigger's spot, or the sensor the step talks about
+      const st = S.cb.story || {}, step = ln.kind === "trigger" ? (st.steps || []).find(s => s.at === ln.t && s.zone_id === ln.zone) : null;
+      const txt = String(ln.text).toLowerCase();
+      const key = step ? FX_SPOT[step.type] : (Object.entries({ fire: "aq1", flood: "wl1", accident: "tc1", crash: "tc1", overload: "pl1", substation: "pl1",
+        jam: "tc1", "green wave": "tc2", earthquake: "ss1", tremor: "ss1", bin: "bn1", "air quality": "aq1", calls: "ec1", "road status": "tc1" }).find(([w]) => txt.includes(w)) || [])[1];
+      if (key) { const p = pos[`z${ln.zone.slice(-1)}-${key}`] || gmSpot(ln.zone, key); if (p) return p; } const [cx, cy] = gmZoneCenter(ln.zone); return { x: cx, y: cy + 30 }; }
+    return null;
+  }
+  function gmStoryLayer(m, st) {
+    if (!storyOn(st) || !m || !m.zones) return "";
+    const run = st.running, focus = st.zones || [], live = run.state === "running" || run.state === "starting";
+    // device positions (same as the live layer)
+    const pos = {};
+    for (const z of ZONE_IDS) for (const d of ((m.zones[z] || {}).devices || [])) { const p = gmDevPos(z, String(d.id).split("-")[1]); if (p) pos[d.id] = p; }
+    let g = "";
+    if (focus.length) for (const z of ZONE_IDS) if (!focus.includes(z)) {
+      const [x, y, w, h] = gmZoneBox(z);
+      g += `<rect x="${x - 4}" y="${y - 4}" width="${w + 8}" height="${h + 8}" fill="var(--gm-dim)" pointer-events="none"/>`;
+    }
+    for (const z of focus) if (GM_ZONES[z]) {
+      const [x, y, w, h] = gmZoneBox(z);
+      g += `<rect x="${x - 2}" y="${y - 2}" width="${w + 4}" height="${h + 4}" rx="12" fill="none" stroke="#f5b301" stroke-width="3" class="gm-focus" pointer-events="none"/>`;
+    }
+    const lines = (st.lines || []).filter(ln => ln.kind !== "system");
+    const recent = lines.filter(x => x.kind !== "trigger").slice(-14);   // every trigger stays, plus the 14 latest steps
+    const seen = {}, keep = lines.filter(x => x.kind === "trigger" || recent.includes(x)), hi = S.gmHi, labels = [];
+    for (const ln of keep) { const p = gmStoryPos(ln, pos); if (p) { const k = Math.round(p.x) + ":" + Math.round(p.y); seen[k] = Math.min(4, (seen[k] || 0) + 1); } }
+    const total = { ...seen }; for (const k in seen) seen[k] = 0;
+    for (const ln of keep) {
+      const p = gmStoryPos(ln, pos); if (!p) continue;
+      const k = Math.round(p.x) + ":" + Math.round(p.y), i = seen[k] = (seen[k] || 0) + 1;
+      if (i > 4) continue;
+      const x = p.x + 18 + (i - 1) * 20, y = p.y - 34, col = storyCol(ln), on = hi === ln.n, last = ln === keep[keep.length - 1];
+      const label = ln.kind === "trigger" ? "⚡" : String(ln.n);
+      g += `<g class="gm-badge${on ? " on" : ""}${last && live ? " last" : ""}" data-n="${ln.n}"><title>${esc(ln.n + ". " + (STORY_KIND[ln.kind] || [ln.kind])[0] + ": " + ln.text)}</title>
+        ${on || (last && live) ? `<circle cx="${x}" cy="${y}" r="17" fill="none" stroke="${col}" stroke-width="3" class="gm-inc"/>` : ""}
+        <circle cx="${x}" cy="${y}" r="${on ? 13 : 11}" fill="${col}" stroke="#0b1119" stroke-width="2"/>
+        <text x="${x}" y="${y + 4}" text-anchor="middle" class="gm-badge-t">${label}</text></g>`;
+      if (on) {     // the label of the step picked in the story list, on top, after the last badge of that spot
+        const t = (ln.kind === "trigger" ? "TRIGGER: " : "") + ln.text, w = Math.min(330, 16 + Math.min(t.length, 52) * 6.3);
+        let lx = p.x + 16 + (total[k] - 1) * 20 + 16;
+        if (lx + w > GM.W - 4) lx = p.x - 14 - w;                     // near the east edge: put it on the left
+        labels.push(`<g pointer-events="none"><rect x="${lx}" y="${y - 11}" width="${w}" height="22" rx="6" fill="var(--gm-label)" stroke="${col}"/>
+          <text x="${lx + 8}" y="${y + 4}" class="gm-sit-t">${esc(t.length > 52 ? t.slice(0, 50) + "…" : t)}</text></g>`);
+      }
+    }
+    return g + labels.join("");
+  }
+  function gmBanner(st) {
+    if (!storyOn(st)) return `<div class="gm-banner idle">No scenario on the map. Pick one beside the map, or in the Test Book below.</div>`;
+    const r = st.running, dur = Number(r.duration_s) || 1, t = Number(r.t) || 0, live = r.state === "running" || r.state === "starting";
+    const last = (st.lines || []).filter(x => x.kind !== "system").slice(-1)[0];
+    const res = r.result ? `<b class="gm-res ${r.result === "PASS" ? "ok" : "bad"}">${esc(r.result)}</b>` : "";
+    return `<div class="gm-banner"><div class="gm-banner-h"><span class="gm-live-dot ${live ? "on" : ""}"></span><b>${esc(r.id)}</b> ${esc(r.name || "")} ${res}
+        <span class="spacer"></span><span class="num">t = ${fmt(Math.min(t, dur))} s / ${fmt(dur)} s</span></div>
+      <div class="gm-prog"><i style="width:${Math.min(100, t / dur * 100).toFixed(1)}%"></i>${(st.steps || []).map(s => `<em style="left:${Math.min(100, (s.at || 0) / dur * 100).toFixed(1)}%" title="t=${s.at} s"></em>`).join("")}</div>
+      ${last ? `<div class="gm-banner-now"><span class="gm-k" style="background:${storyCol(last)}">${esc((STORY_KIND[last.kind] || [last.kind])[0])}</span> ${esc(last.text)}</div>` : ""}</div>`;
+  }
+  function gmStoryList(st) {
+    const sc = (S.cb.scen && S.cb.scen.scenarios) || [], groups = (S.cb.scen && S.cb.scen.groups) || [];
+    const pick = `<div class="gm-pick"><select id="gm-pick" aria-label="Scenario to play on the map">${groups.map(g => `<optgroup label="${esc(g.title || g.axis)}">${g.scenarios.map(id => {
+        const s = sc.find(x => x.id === id); return s ? `<option value="${esc(id)}"${S.gmPick === id ? " selected" : ""}>${esc(id)} ${esc(s.name)}</option>` : "";
+      }).join("")}</optgroup>`).join("")}</select><button class="btn primary" type="button" id="gm-play">▶ Play on the map</button></div>`;
+    if (!storyOn(st)) return pick + `<div class="feed-empty">The story of the scenario appears here as it plays: the trigger, what the Brain saw, what it asked the other axes, what it decided and the Twin's answer. Each step gets a number on the map.</div>`;
+    const r = st.running;
+    const items = (st.lines || []).map(ln => {
+      const [lab] = STORY_KIND[ln.kind] || [ln.kind.toUpperCase()], col = storyCol(ln);
+      const cmds = (ln.commands || []).map(c => `<li class="${c.twin === "done" ? "ok" : c.twin === "sent" ? "" : "bad"}">→ ${esc(c.text)} <span>${c.twin === "done" ? "✓ Twin done" : c.twin === "sent" ? "sent…" : "✗ " + esc(c.twin)}</span></li>`).join("");
+      return `<li class="gm-st${S.gmHi === ln.n ? " on" : ""}" data-n="${ln.n}">
+        <span class="gm-st-n" style="background:${col}">${ln.kind === "trigger" ? "⚡" : ln.n}</span>
+        <div><div class="gm-st-h"><time>t=${ln.t == null ? "–" : fmt(ln.t)} s</time><b style="color:${col}">${esc(lab)}</b>${ln.axis && ln.kind !== "ask" ? `<span class="faint">${esc(ln.axis)}</span>` : ""}</div>
+        <div class="gm-st-t">${esc(ln.text)}</div>
+        ${ln.why ? `<div class="gm-st-why">why: ${esc(ln.why)}</div>` : ""}${ln.rule ? `<div class="gm-st-why">rule: ${esc(ln.rule)}</div>` : ""}
+        ${ln.kind === "ask" ? `<div class="gm-st-why">answer: ${esc(ln.answer || "waiting…")}${ln.repeat ? ` · asked ${ln.repeat}×` : ""}</div>` : ""}
+        ${cmds ? `<ul class="gm-st-c">${cmds}</ul>` : ""}</div></li>`;
+    }).join("");
+    const bg = st.background || {}, nbg = Object.values(bg).reduce((a, b) => a + b, 0);
+    return pick + `<div class="gm-st-head"><b>Story of ${esc(r.id)}</b><span class="faint">zones ${esc((st.zones || []).join(", ") || "all")} · log logs/${esc((r.log || "").replace(".jsonl", ".txt"))}</span></div>
+      <ol class="gm-st-list" id="gm-st-list">${items || '<li class="feed-empty">Waiting for the first step…</li>'}</ol>
+      ${nbg ? `<div class="faint gm-st-bg">Elsewhere in the city: ${nbg} routine step(s) in other zones, left out of the story.</div>` : ""}`;
+  }
+  function gmStoryUpdate() {
+    const st = S.cb.story, b = $("gm-banner"), l = $("gm-story"); if (!b || !l) return;
+    const bh = gmBanner(st); if (b._html !== bh) { b.innerHTML = bh; b._html = bh; }
+    const lh = gmStoryList(st);
+    if (l._html !== lh) {
+      const list = $("gm-st-list"), atEnd = !list || list.scrollTop + list.clientHeight >= list.scrollHeight - 30;
+      const sel = $("gm-pick") ? $("gm-pick").value : null;
+      l.innerHTML = lh; l._html = lh;
+      if (sel && $("gm-pick")) $("gm-pick").value = sel;
+      const nl = $("gm-st-list"); if (nl && atEnd) nl.scrollTop = nl.scrollHeight;
+    }
+    const g = $("gm-story-l"); if (g) { const h = gmStoryLayer(S.cb.map, st); if (g._html !== h) { g.innerHTML = h; g._html = h; } }
+  }
+  document.addEventListener("click", async e => {
+    if (e.target.closest && e.target.closest("#gm-play")) {
+      const id = $("gm-pick").value; S.gmPick = id; S.gmHi = null;
+      const r = S.cb.story && S.cb.story.running;
+      if (r && (r.state === "running" || r.state === "starting")) {   // one scenario at a time: stop the one playing first
+        await postJSON("/api/scenarios/stop", {}).catch(() => {});
+        for (let i = 0; i < 20; i++) { const v = await getJSON("/api/brain").catch(() => null); if (!v || !v.running || !["running", "starting"].includes(v.running.state)) break; await new Promise(x => setTimeout(x, 500)); }
+      }
+      try { await postJSON(`/api/brain/scenarios/${id}/run`, {}); toast(`${id} is playing on the map`); }
+      catch (err) { toast(`${id} not started: ${err.message || err}`); }
+      return;
+    }
+    const it = e.target.closest && e.target.closest(".gm-st[data-n], .gm-badge[data-n]"); if (!it) return;
+    const n = Number(it.dataset.n); S.gmHi = S.gmHi === n ? null : n; gmStoryUpdate();
+    const li = document.querySelector(`.gm-st[data-n="${n}"]`); if (li && it.classList.contains("gm-badge")) li.scrollIntoView({ block: "nearest" });
+  });
+  document.addEventListener("change", e => { if (e.target && e.target.id === "gm-pick") S.gmPick = e.target.value; });
+
+  // one axis' scenarios, one after the other (the Brain plays one scenario at a time)
+  async function runAxis(axis) {
+    const live = S.cb.view?.status?.source === "live";
+    const sc = Object.fromEntries(((S.cb.scen && S.cb.scen.scenarios) || []).map(s => [s.id, s]));
+    const g = ((S.cb.scen && S.cb.scen.groups) || []).find(x => x.axis === axis); if (!g) return;
+    const ids = g.scenarios.filter(id => sc[id] && (sc[id].modes || ["mock"]).includes(live ? "live" : "mock"));
+    S.cb.queue = { axis, ids, done: 0, results: [] };
+    toast(`Running the ${ids.length} ${g.title} scenarios in a row`);
+    for (const id of ids) {
+      if (!S.cb.queue || S.cb.queue.stop) break;
+      try { await postJSON(`/api/brain/scenarios/${id}/run`, {}); } catch (err) { S.cb.queue.results.push(`${id}: not started`); S.cb.queue.done++; continue; }
+      const t0 = Date.now(), limit = (Number(sc[id].duration_s) || 600) * 1000 + 180000;
+      await new Promise(r => setTimeout(r, 1500));
+      while (Date.now() - t0 < limit) {
+        const v = await getJSON("/api/brain").catch(() => null);
+        const run = v && v.running;
+        if (run && run.id === id && !["running", "starting"].includes(run.state)) { S.cb.queue.results.push(`${id}: ${String(run.result || run.state).toUpperCase()}`); break; }
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      S.cb.queue.done++;
+    }
+    const res = S.cb.queue ? S.cb.queue.results : [];
+    S.cb.queue = null; cbScen();
+    toast(`${g.title}: ${res.join(" · ") || "stopped"}`);
+  }
+  document.addEventListener("click", async e => {
+    const b = e.target.closest && e.target.closest("[data-cbaxis],[data-cbaxis-stop]"); if (!b || b.disabled) return;
+    if (b.dataset.cbaxisStop) { if (S.cb.queue) S.cb.queue.stop = true; await postJSON("/api/scenarios/stop", {}).catch(() => {}); return; }
+    runAxis(b.dataset.cbaxis);
+  });
+
   function mountCity() {
     $("title").textContent = "City";
     $("content").innerHTML = `
+      <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>City map</h2><span class="faint">zones, devices, incidents and the Brain's commands of the last 30 s · hover anything for details</span><span class="spacer"></span><span class="zb-sum" id="mp-sum"></span></div>
+        <div class="chips mp-tabs" id="mp-tabs"><button class="chip" type="button" data-mpv="grid" aria-pressed="true">Grid city</button><button class="chip" type="button" data-mpv="schematic" aria-pressed="false">Schematic</button></div>
+        <div class="gm-layout" id="gm-layout"><div id="gm-host"></div><aside class="gm-story" id="gm-story"></aside></div><div id="mp-map" hidden></div>
+        <div class="cb-legend"><span><i style="background:var(--ok)"></i>normal</span><span><i style="background:var(--watch)"></i>watch</span><span><i style="background:var(--alert)"></i>alert</span><span><i style="background:var(--critical)"></i>critical</span>
+          <span><i style="background:var(--sunken);outline:1px solid var(--muted)"></i>contained / not used (crossed)</span><span><i style="background:transparent;outline:2px solid var(--critical)"></i>quarantined (Q)</span>
+          <span><i style="background:var(--focus);border-radius:50%"></i>actuator not in its normal state</span><span><i style="background:var(--emergency)"></i>arrow: command sent · pill and ring: open incident</span>
+          <span><i style="background:var(--ok);opacity:.6"></i>street: green wave</span><span><i style="background:var(--critical);opacity:.6"></i>street: closed (all red)</span><span><i style="background:var(--alert);opacity:.6"></i>street: restricted</span><span class="faint">W water · ⚡ load · A air · ☎ calls · S seismic · B bin · signal heads are the traffic cameras · moving vehicles with a siren are units sent by the Brain</span></div></section>
       <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>Triplet C city: what the Brain receives</h2><span class="spacer"></span>
         <span class="zb-sum" id="zb-sum"></span></div><div id="zb-board"></div>
         <div class="cb-legend"><span><i style="background:var(--ok)"></i>normal</span><span><i style="background:var(--watch)"></i>watch</span>
           <span><i style="background:var(--alert)"></i>alert threshold</span><span><i style="background:var(--critical)"></i>critical</span>
           <span><i style="background:var(--muted)"></i>contained by the Guardian / not used</span>
           <span class="faint">Thresholds are the agents' own (water 7 m, load 108 MW, AQI 150, calls 6/min). An actuator tag shows a non-normal state.</span></div></section>
-      <section class="panel"><div class="panel-head"><h2>Brain Test Book</h2><span class="spacer"></span><span class="faint">the Brain side of Triplet C T1–T11 plus Brain checks · simulated time · one log per run in logs/</span></div><div class="cb-book" id="cb-scen"></div></section>
+      <section class="panel"><div class="panel-head"><h2>Brain Test Book, by axis</h2><span class="spacer"></span><span class="faint">one click plays a scenario on the running Brain · simulated time · one log per run in logs/ · same groups as <code>python scenarios/run.py --axis &lt;axis&gt;</code></span></div><div class="cb-book" id="cb-scen"></div></section>
+      <section class="panel"><div class="panel-head" style="flex-wrap:wrap"><h2>The Brain's AI and engines</h2><span class="spacer"></span><span class="faint">second opinions only: the rule agents decide, nothing here commands the Twin</span></div><div class="cb-ai" id="cb-ai"></div></section>
       <section class="panel"><div class="panel-head"><h2>Live timeline</h2><span class="faint">each card: what happened, why, the commands sent and the Twin's answer</span><span class="spacer"></span><div class="chips" id="cb-tl-filter"><button class="chip" type="button" data-tlf="important" aria-pressed="true">Actions &amp; alerts</button><button class="chip" type="button" data-tlf="all" aria-pressed="false">Everything</button></div></div><ul class="cb-tl" id="cb-tl"></ul></section>
       <section class="panel"><div class="panel-head"><h2>Agents talking to each other (A2A)</h2><span class="spacer"></span><span class="faint" id="cb-a2a-sum">one axis asks another; the owner of the actuators decides how</span></div>
         <div class="cb-a2a"><ul class="cb-a2a-list" id="cb-a2a"><li class="feed-empty">No A2A message yet.</li></ul><div class="cb-a2a-cards" id="cb-a2a-cards"></div></div></section>`;
+    gmMount($("gm-host"));
+    $("mp-tabs").addEventListener("click", e => {
+      const b = e.target.closest("[data-mpv]"); if (!b) return;
+      S.mpView = b.dataset.mpv; setMpView();
+    });
+    setMpView();
     updateCity();
   }
+  function setMpView() {
+    const v = S.mpView || "grid";
+    $("gm-layout").hidden = v !== "grid"; $("mp-map").hidden = v !== "schematic";
+    document.querySelectorAll("#mp-tabs [data-mpv]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mpv === v)));
+  }
   function updateCity() {
+    gmUpdate(S.cb.map); gmStoryUpdate();
+    const mp = $("mp-map"), mh = cityMap(S.cb.map);
+    if (mp && mp._html !== mh) { mp.innerHTML = mh; mp._html = mh; }
+    if ($("mp-sum")) $("mp-sum").innerHTML = zbSummary(S.cb.map);
     const h = $("zb-board"), html = zbBoard(S.cb.map);
     if (h && h._html !== html) { h.innerHTML = html; h._html = html; }
     if ($("zb-sum")) $("zb-sum").innerHTML = zbSummary(S.cb.map);
-    cbTimeline(); cbScen(); cbA2A();
+    cbTimeline(); cbScen(); cbA2A(); cbAI();
   }
 
 
@@ -1135,18 +2129,47 @@
     const ch = (v.agents || []).map(a => `<div><b style="color:${hue(a.axis)}">${esc(a.axis)}</b>${a.skills.length ? a.skills.map(s => `<code title="${esc(s.description)}">${esc(s.id)}</code>`).join("") : '<span class="faint">no skill</span>'}</div>`).join("");
     if (cards._html !== ch) { cards.innerHTML = `<div class="faint">Skills each agent offers</div>` + ch; cards._html = ch; }
   }
+  // the AI layer (System 1 router + Gemini), the engines running inside the Brain, A* routes and Q-learning
+  function cbAI() {
+    const host = $("cb-ai"); if (!host) return;
+    const st = (S.cb.view || {}).status || {}, ai = st.ai, eng = st.engines || {}, m = S.cb.map || {};
+    const tl = S.cb.tl || [];
+    const lastAI = tl.filter(r => r.kind === "ai").slice(-4).reverse();
+    const lastQ = tl.filter(r => r.kind === "decision" && /Q-learning/.test(r.summary)).slice(-1)[0];
+    const routes = Object.values(m.routes || {}).sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, 3);
+    const card = (title, sub, body, on = true) => `<div class="cb-ai-card ${on ? "" : "off"}"><h3>${title}</h3><div class="faint">${sub}</div>${body}</div>`;
+    const ec = Object.entries(eng).map(([k, v]) => `<li><b>${esc(k)}</b> ${esc(v.algorithm || v.url || "")} <span class="${v.up ? "tl-ok" : "tl-bad"}">${v.up ? "on" : "off"}</span><span class="faint"> · ${v.readings ?? "–"} readings, asked ${v.asked ?? "–"}×</span></li>`).join("");
+    const html = `<div class="cb-ai-grid">
+      ${card("AI · System 1 + System 2", ai ? `System 1: ${esc(ai.system1)} · System 2: ${esc(ai.system2)}` : "off",
+        ai ? `<div class="cb-ai-kpi"><span>situations read <b>${ai.situations_read}</b></span><span>Gemini answers <b>${ai.gemini_answers}</b></span><span>severity raised <b>${ai.raised}</b></span>${ai.errors ? `<span class="tl-bad">Gemini errors ${ai.errors}</span>` : ""}</div>
+          <ul class="cb-ai-list">${lastAI.map(r => `<li><time>${hms(r.ts)}</time>${esc(tlHuman(r.summary.replace(/^AI on /, "")))}</li>`).join("") || '<li class="faint">waiting for a situation</li>'}</ul>
+          ${ai.last_error ? `<div class="faint">last Gemini error: ${esc(ai.last_error)}</div>` : ""}` : "", !!ai)}
+      ${card("Engines inside the Brain", "the axis engines' own algorithms, fed with trusted readings", `<ul class="cb-ai-list">${ec || '<li class="faint">engines off</li>'}</ul>`, !!ec)}
+      ${card("A* routes (pollution engine)", "units take the fastest open streets, around closed junctions and flooded streets",
+        `<ul class="cb-ai-list">${routes.map(r => `<li><b>${esc(r.unit)}</b> → ${esc(r.zone)}: ${r.ok ? `from ${esc(r.station)}, ${r.length_m} m, ~${Math.round(r.cost_s)} s, explored ${r.expanded}${r.avoided && r.avoided.length ? `<span class="faint"> · around ${esc(r.avoided.join(", "))}</span>` : ""}` : esc(r.reason)}</li>`).join("") || '<li class="faint">no unit sent yet</li>'}</ul>`)}
+      ${(() => { const vis = (m.vision || {}), last = Object.values(vis.last || {}).sort((a, b) => (b.t || 0) - (a.t || 0))[0];
+        return card("YOLOv8 fire & smoke (emergency engine)", vis.on ? `${esc(vis.model)} · mock street cameras zN-cam1 · ${vis.inferences} frames inferred` : `off: ${esc(vis.error || "disabled")}`,
+          last ? (() => { const f = camFrame(last, 300); return `<svg class="cb-cam" viewBox="0 0 300 ${f.h}" width="300" height="${f.h}">${f.svg}</svg><div class="faint">${esc(last.camera)} (${esc(last.zone)}), frame ${esc(last.frame)}: ${(last.detections || []).map(d => esc(d.label + " " + d.conf.toFixed(2))).join(", ") || "nothing"}</div>`; })()
+            : '<ul class="cb-ai-list"><li class="faint">every camera clear: play EM05 or EM06 to put smoke or fire in front of one</li></ul>', !!vis.on); })()}
+      ${card("Q-learning (transport engine)", "one learner per junction, trained in SUMO (the engine's intersection), then learns from every camera reading",
+        `<ul class="cb-ai-list">${lastQ ? `<li><time>${hms(lastQ.ts)}</time>${esc(tlHuman((lastQ.summary.match(/Q-learning[^;]*\)/) || [lastQ.summary])[0]))}</li>` : '<li class="faint">advice appears with the next traffic jam</li>'}</ul>`)}
+    </div>`;
+    if (host._html !== html) { host.innerHTML = html; host._html = html; }
+  }
   async function pollBrain(view, tick) {
     const jobs = [getJSON("/api/brain").then(v => { S.cb.view = v; })];
-    const live = view === "city" || view === "overview" || (DOMAINS[view] && S.route.sub === "twin");
-    if (live) jobs.push(getJSON("/api/brain/map").then(v => { S.cb.map = v; }));
-    if (view === "city" || (DOMAINS[view] && S.route.sub === "twin")) {
+    const live = view === "city" || view === "overview" || view === "agent" || view === "agents" || (DOMAINS[view] && S.route.sub === "twin");
+    if (live || tick % 3 === 0) jobs.push(getJSON("/api/brain/map").then(v => { S.cb.map = v; }));
+    if (view === "city" || view === "agent" || view === "agents" || (DOMAINS[view] && S.route.sub === "twin")) {
       jobs.push(getJSON(`/api/brain/timeline?after=${S.cb.tlLast}`).then(v => {
         if (v.last < S.cb.tlLast) S.cb.tl = [];
         S.cb.tl = S.cb.tl.concat(v.items.filter(r => r.seq > S.cb.tlLast)).slice(-3000); S.cb.tlLast = v.last;
       }));
       if (tick % 3 === 0 || !S.cb.scen) jobs.push(getJSON("/api/brain/scenarios").then(v => { S.cb.scen = v; }));
-      if (view === "city") jobs.push(getJSON("/api/brain/a2a").then(v => { S.cb.a2a = v; }));
     }
+    // the agents' A2A cards: every page shows whether the 4 agents are connected (side bar)
+    if (view === "city" || view === "agent" || view === "agents" || tick % 5 === 0 || !S.cb.a2a) jobs.push(getJSON("/api/brain/a2a").then(v => { S.cb.a2a = v; }));
+    if (view === "city") jobs.push(getJSON("/api/brain/story").then(v => { S.cb.story = v; }).catch(() => {}));
     await Promise.allSettled(jobs);
     renderBadge(); renderTop();
   }
@@ -1189,6 +2212,7 @@
     const { view, sub } = S.route;
     if (view === "overview") mountOverview();
     else if (view === "city") mountCity();
+    else if (view === "agent") mountAgent(sub);
     else if (DOMAINS[view]) mountDomain(view, sub);
     else if (view === "agents") mountAgents();
     else if (view === "log") mountLog();
@@ -1199,6 +2223,8 @@
     const { view, sub } = S.route;
     if (view === "overview") { updateOverview(); renderScen(); updateLiveStrip(); }
     if (view === "city") updateCity();
+    if (view === "agent") updateAgent(sub);
+    if (view === "agents") updateBrainAgents();
     if (DOMAINS[view]) {
       updateDomainHead(view);
       if (sub === "live") ({ waste: updateWaste, air: updateAir, energy: updateEnergy, transport: updateTransport })[view]();

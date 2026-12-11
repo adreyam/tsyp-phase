@@ -1035,6 +1035,13 @@ def make_handler(app: App):
                     return self._static("index.html")
                 if p.startswith("/static/"):
                     return self._static(p[len("/static/"):])
+                m = re.fullmatch(r"/cctv/(clear|smoke|fire)/([a-z]+-[0-9]{2}\.jpg)", p)
+                if m:                                   # the Brain's mock street-camera frames (brain/mocks/cctv)
+                    path = os.path.join(HERE, "..", "mocks", "cctv", m.group(1), m.group(2))
+                    if not os.path.isfile(path):
+                        return self._send(404, {"error": "not found"})
+                    with open(path, "rb") as f:
+                        return self._send(200, f.read(), "image/jpeg")
                 if p == "/api/health":
                     return self._send(200, {"ok": True, "started": app.started, "links": app.links()})
                 if p == "/api/scenarios":
@@ -1075,6 +1082,8 @@ def make_handler(app: App):
                     return self._send(200, app.brain.view())
                 if p == "/api/brain/map":
                     return self._send(200, app.brain.map or {})
+                if p == "/api/brain/story":
+                    return self._send(200, http_json("GET", app.brain.url + "/v1/scenario/story", timeout=4))
                 if p == "/api/brain/a2a":
                     return self._send(200, http_json("GET", app.brain.url + "/v1/a2a", timeout=4))
                 if p == "/api/brain/timeline":

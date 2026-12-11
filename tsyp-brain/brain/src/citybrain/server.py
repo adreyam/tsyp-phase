@@ -9,6 +9,8 @@ Read-only, no token (local timeline screen):
                                        active dispatches; recent events and actions
     GET  /v1/top                       the 3 most important situations of each axis (12)
     GET  /v1/scenarios                 the Test Book scenarios and their last result
+    GET  /v1/scenario/story            the running (or last) scenario told step by step: triggers, situations, A2A,
+                                       decisions with their commands and the Twin's answer (the map and the .txt log)
     GET  /v1/schemas                   JSON Schema of Event, Verdict, Action and A2A task
     GET  /v1/a2a                       A2A: agent cards (skills of each axis), counters, the latest tasks
     GET  /v1/a2a/agents                the agent cards only
@@ -36,7 +38,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .brain import Brain
-from .contracts import ZONE_NAMES, ZONES, A2ATask, explain_validation, json_schemas
+from .contracts import ZONE_LATLON, ZONE_NAMES, ZONES, A2ATask, explain_validation, json_schemas
 from .scenario import load_index, load_scenarios, run_in_background
 
 
@@ -104,7 +106,7 @@ def make_handler(brain: Brain):
                     with brain.lock:
                         devices = brain.source.devices()
                         sits = [x.view() for x in brain.orch.city.active()]
-                        zones = {z: {"name": ZONE_NAMES[z], "devices": [d for d in devices if d.get("zone") == z],
+                        zones = {z: {"name": ZONE_NAMES[z], "lat": ZONE_LATLON[z][0], "lon": ZONE_LATLON[z][1], "devices": [d for d in devices if d.get("zone") == z],
                                      "situations": [x for x in sits if x.get("zone") == z],
                                      "dispatches": (brain.source.snapshot() or {}).get("active_dispatches", {}).get(z, 0)}
                                  for z in ZONES}
@@ -113,6 +115,8 @@ def make_handler(brain: Brain):
                                                 "city": brain.source.snapshot(),
                                                 "quarantined": brain.guardian.status().get("quarantined", {}),
                                                 "blocked": dict(brain.orch.city.blocked), "situations": sits,
+                                                "routes": dict(brain.orch.routes),
+                                                "vision": brain.orch.vision.status() if brain.orch.vision is not None else None,
                                                 "scenario": brain.scenario.view() if brain.scenario else None})
                 if p == "/v1/top":
                     return self._send(200, {"rule": "per axis: unresolved first (active, contained, blocked), then severity "
@@ -121,11 +125,17 @@ def make_handler(brain: Brain):
                 if p == "/v1/scenarios":
                     sc = load_scenarios()
                     return self._send(200, {"running": brain.scenario.view() if brain.scenario else None,
-                                            "groups": [{"axis": g.get("axis"), "title": g.get("title"), "scenarios": g["scenarios"]}
+                                            "groups": [{"axis": g.get("axis"), "title": g.get("title"), "scenarios": g["scenarios"], "why": g.get("why") or {}}
                                                        for g in load_index()],
                                             "scenarios": [{k: s.get(k) for k in ("id", "name", "axis", "layers", "description", "expected",
                                                                                  "modes", "duration_s", "zones")} | {"last": results.get(s["id"])}
                                                           for s in sc.values()]})
+                if p == "/v1/scenario/story":
+                    r = brain.scenario
+                    if r is None:
+                        return self._send(200, {"lines": [], "running": None})
+                    return self._send(200, {**r.story.view(), "running": r.view(), "steps": r.spec.get("steps", []),
+                                            "description": r.spec.get("description")})
                 if p == "/v1/schemas":
                     return self._send(200, json_schemas())
                 if p == "/v1/a2a":

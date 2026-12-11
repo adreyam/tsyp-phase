@@ -45,12 +45,12 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 |---|---|---|
 | EM01 Building fire | fire cameras | **T04**: a fire is seen by the zone's air sensor (`zN-aq1` above 150 and rising); pollution asks emergency (A2A) for `dispatch(fire)` |
 | EM02 Flash flood | flood sensors, zone lockdown, barriers, car parks | **T03** (`set_valve open` on both water sensors of the zone) and **T11** (valve that does not move: `dispatch(flood)`). Lockdown, barriers and car parks dropped: no such device |
-| EM03 Earthquake M6.5 | seismic stations, earthquake event | **Dropped**: the Twin has no seismic sensor and no earthquake event |
-| TR01 Traffic jam at rush hour | named signals | Kept as a rule (`set_signal_plan green_wave` on a camera above 140 veh/min, `normal` once it clears). No Twin event makes a jam on request, so it is tested in `brain/tests/test_triplet_c_contract.py` |
-| TR02 Crash at a junction | junction signals, tow truck | **T02**: a camera's flow collapses while the zone's calls surge: `dispatch(medical_emergency)` |
+| EM03 Earthquake M6.5 | seismic stations, earthquake event | **EM03**, mock only: the Twin has no seismic sensor, so it runs on the mock Twin's phase-1 extension (`zN-ss1`, earthquake event): `dispatch(earthquake)` |
+| TR01 Traffic jam at rush hour | named signals | **TR01**, mock only: the mock Twin's `rush_hour` event (no Twin event makes a jam on request): `set_signal_plan green_wave` on a camera above 140 veh/min, `normal` once it clears |
+| TR02 Crash at a junction | junction signals, tow truck | **TR02**, mock only: the crash plus a reroute (`red_restriction` on the blocked junction, green-wave detour). **T02**: a camera's flow collapses while the zone's calls surge: `dispatch(medical_emergency)` |
 | TR03 Signal failure | named signal controller | **SY03** (an actuator channel fails) and **T11** (actuator tampering) |
 | PO01 Air pollution peak | air stations | **T04** and the pollution agent's air levels on `zN-aq1` (the Red Team's `air_hazard` event) |
-| PO02 A bin overflows · PO03 Garbage truck round | bins, garbage truck | **Dropped for now**: the Twin has no bins. The Twin team may add them once the three layers are wired together |
+| PO02 A bin overflows · PO03 Garbage truck round | bins, garbage truck | **PO02** and **PO03**, mock only: the Twin has no bins, so they run on the mock Twin's phase-1 extension (`zN-bn1/bn2`, `empty_bin`, `dispatch(waste_collection)`) |
 | EN01 Protect the hospital | named feeders, street lights | **EN01**: `switch_grid grid_b` on `z5-pl1` (University & Med), never `shed`. Street-light dimming dropped |
 | EN02 Never cut a running flood pump | pumps | **EN02**: zone-2 flooding, its valves open, then `z2-pl1` overloads: `grid_b`, not `shed` |
 | EN03 Spoofed grid reading | grid meters | **T09** (forged readings signed with `z1-pl1`'s stolen key) |
@@ -60,6 +60,14 @@ devices and tools it does have, or dropped when nothing in the Twin can show it.
 | SY04 An actuator channel fails | | **SY03** |
 | SY05 Industrial fire with a toxic plume (all axes) | fire cameras, wind | Partly **T04** (fire seen on the air sensor) and **T05** (industrial power surge in zone-3) |
 | | | New with the Twin's Red Team: **T05** grid overload, **T06** spoofed sensor, **T07** stuck sensor, **T08** rogue device, **T10** link tampering, **SY04** Guardian unreachable |
+
+**Phase-1 mock city.** Scenarios marked `"city": "phase1"` (EM03, EM04, TR01, TR02, PO02, PO03, CF01) turn on, for their run only, the
+mock Twin's phase-1 extension: a seismic station `zN-ss1` (MMI) and two waste bins `zN-bn1/bn2` (fill %) per zone,
+the events `earthquake`, `bin_fill` and `rush_hour`, the tool `empty_bin` and the dispatch types `earthquake` and
+`waste_collection` (a garbage truck that empties the zone's bins 120 s later), and a fire service limited to 2 crews.
+Some of them also set agent options for their run only (`agent_params`: `reroute_on_crash` in TR02,
+`close_roads_on_flood` in CF01), off by default. The live source and the contract with the Triplet C Twin never see
+any of this: it is not part of the integration.
 
 ## The scenarios
 
@@ -85,10 +93,12 @@ def render() -> str:
             with open(os.path.join(SCEN, f"{sid}.json"), encoding="utf-8") as f:
                 specs.append(json.load(f))
         rows.append(f"| {g['title']} | " + " · ".join(f"{s['id']} {s['name']}" for s in specs) + " |")
+        why = g.get("why") or {}
         for s in specs:
             exp = s.get("expected", {})
             lines = [f"### {s['id']} · {s['name']}", "", "| | |", "|---|---|",
                      f"| Axis | {s.get('axis', '')} |",
+                     *([f"| Why in the demo set | {why[s['id']]} |"] if s["id"] in why else []),
                      f"| Layers | {', '.join(s.get('layers', []))} |",
                      f"| Runs on | {'mock and live Twin' if 'live' in s.get('modes', []) else 'mock only'} |",
                      f"| Zones | {', '.join(s.get('zones') or []) or 'whole city'} |",

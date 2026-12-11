@@ -1,0 +1,49 @@
+T01  Calm day: baseline stream
+================================================================================================================
+RESULT  PASS   3/3 checks passed   source: mock   simulated: 1800.0 s   zones: the whole city
+
+The 42 devices stream normally for 30 simulated minutes, no event and no attack (Triplet C T1).
+
+EXPECTED
+  twin: 42 devices publish nominal readings.
+  guardian: Every reading trusted, no containment.
+  brain: Watches the city and sends no command at all.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: the whole city)
+  t=   384 s  ASKS       emergency asks transportation: road status (zone-4)
+                       why: z4-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-4 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-4 below 50% of its normal flow
+  t=   384 s  WATCHING   [emergency] Emergency calls in zone-4: watching, no command
+                       why: 6 calls/min in zone-4 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-4 below 50% of its normal flow): no dispatch without camera evidence
+  t=   582 s  ASKS       emergency asks transportation: road status (zone-2)
+                       why: z2-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-2 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-2 below 50% of its normal flow
+                       asked 2 times in all, the last at t=1070 s, same answer
+  t=   582 s  WATCHING   [emergency] Emergency calls in zone-2: watching, no command
+                       why: 6 calls/min in zone-2 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-2 below 50% of its normal flow): no dispatch without camera evidence
+  t=   604 s  ASKS       emergency asks transportation: road status (zone-6)
+                       why: z6-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-6 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-6 below 50% of its normal flow
+  t=   604 s  WATCHING   [emergency] Emergency calls in zone-6: watching, no command
+                       why: 6 calls/min in zone-6 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-6 below 50% of its normal flow): no dispatch without camera evidence
+
+CHECKS (3/3 passed)
+  ✓  At most 0 command(s) sent
+       seen: 0 action(s)
+  ✓  The Twin never received
+       seen: the Twin never received it
+  ✓  The Twin's journal never shows containment
+       seen: no containment in the Twin journal
+
+WHAT THE TWIN RECORDED (mock journal)
+  nothing
+
+BY AXIS
+
+Full record (every reading, verdict and answer, one JSON per line): T01-20261211-002419.jsonl

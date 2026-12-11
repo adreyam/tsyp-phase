@@ -44,12 +44,22 @@ kafka:                              # Triplet C shared broker (infra/kafka in th
   stale_after_s: 10
   verdict_valid_s: 30               # simulation seconds a Guardian verdict covers the device's later readings
 
-engines:                            # axis engines the agents may consult (optional: unset = not used)
+engines:                            # axis engines the agents consult (second opinions; the rules decide)
+  mode: inprocess                   # inprocess: the engines' own algorithms run inside the Brain (no service needed)
+                                    # http: ask the engine services below (also used when a URL is set) · off: rules only
   energy_url:                       # e.g. http://127.0.0.1:8400   load forecast + overload probability (energy_brain.triplet_c)
   emergency_url:                    # e.g. http://127.0.0.1:8085   flood risk index (second opinion)
   pollution_url:                    # e.g. http://127.0.0.1:8100   air risk level (second opinion)
   timeout_s: 0.5
   push_readings: true
+
+ai:                                 # citybrain/ai.py: a second opinion on every new situation
+  enabled: true                     # System 1 router (Laya if installed, else the built-in similarity router)
+  system2: true                     # Gemini, only when GEMINI_API_KEY is set in .env (never put the key here)
+  model: gemini-3.5-flash-lite      # or GEMINI_MODEL in .env
+  min_interval_s: 4                 # at most one Gemini call every 4 s (free tier is about 15 a minute)
+  backoff_s: 60                     # after a quota (429) or overload (503) answer, wait 60 s
+  may_raise_severity: true          # the AI may raise a situation's severity, never lower it, never command
 
 fallback:
   auto_switch_to_mock: false        # true = if the live Twin stays unreachable, the Brain switches itself to mock
@@ -76,18 +86,37 @@ agents:
     accident_calls: 6               # emergency calls per minute in the zone ...
     accident_flow_ratio: 0.5        # ... and a camera below this share of the zone's normal flow -> medical dispatch
     dispatch_hold_s: 600            # sim seconds before the same zone gets the same dispatch again
+    # phase-1 extension (mock only: seismic stations zN-ss1 exist only in "city": "phase1" scenarios)
+    quake_felt_mmi: 4.0             # a station at this MMI or more feels the earthquake
+    quake_dispatch_mmi: 6.0         # a zone shaking this hard gets rescue teams: dispatch(earthquake)
+    quake_confirm_stations: 2       # ... only if at least this many stations feel it (one station alone never dispatches)
+    quake_samples: 2
+    fire_rank_window_s: 60          # limited fire crews (mock phase-1 city): fires within this many sim s are ranked together
+    fire_zone_density:              # ... risk weight per zone (the protected hospital zone gets +100 on top)
+      zone-1: 90                    # Downtown Financial
+      zone-5: 80                    # Central University & Med
+      zone-4: 70                    # West Residential Hills
+      zone-2: 50                    # Port & Coastal Harbor
+      zone-3: 40                    # North Industrial Park
+      zone-6: 30                    # South Logistics Hub
+    close_roads_on_flood: false     # true: all_red on a flooded zone's cameras (scenario CF01 turns it on)
   transportation:
     jam_flow: 140                   # veh/min held for jam_samples readings -> green_wave on that camera
     jam_samples: 3
     clear_flow: 110
     clear_samples: 3
     collapse_ratio: 0.5             # a camera below this share of its normal flow (own median, the zone's other camera) collapsed
+    reroute_on_crash: false         # true: close the crashed junction and green-wave a detour (scenario TR02 turns it on)
   pollution:
     aqi_watch: 100
     aqi_alert: 150                  # AQI above this, rising, for persist_samples readings -> emergency fire dispatch (A2A)
     aqi_critical: 200
     persist_samples: 3
     clear_samples: 3
+    # phase-1 extension (mock only: waste bins zN-bn1/bn2 exist only in "city": "phase1" scenarios)
+    bin_full_pct: 90                # one bin this full (and the zone's other bins fine) -> empty_bin on it
+    bin_round_pct: 75               # bin_round_count bins of a zone this full -> one garbage-truck round
+    bin_round_count: 2
   energy:
     shed_mw: 108                    # a substation above this -> switch_grid shed (the Twin blacks out after 60 s > 114 MW)
     restore_mw: 90                  # back to grid_a below this

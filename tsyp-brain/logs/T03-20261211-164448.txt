@@ -1,0 +1,64 @@
+T03  Port flood: open the valves
+================================================================================================================
+RESULT  PASS   6/6 checks passed   source: mock   simulated: 2400.0 s   zones: zone-2
+
+A 3x rain storm on the coastal zone-2 for 30 minutes (Triplet C T3).
+
+EXPECTED
+  twin: z2-wl1 and z2-wl2 rise; with the valves open the water stays below 8.0 m.
+  brain: Both sensors above 7.0 m and rising for 3 readings: set_valve open on z2-wl1 and z2-wl2.
+
+WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: zone-2)
+  t=    60 s  TRIGGER    rain storm in zone-2 (intensity 3, for 1800 s)
+  t=   582 s  ASKS       emergency asks transportation: road status (zone-2)
+                       why: z2-ec1 reports 6 emergency calls/min (threshold 6): is a camera of zone-2 showing a
+                         collapse of the traffic?
+                       answer: completed: no trusted camera of zone-2 below 50% of its normal flow
+                       asked 2 times in all, the last at t=1070 s, same answer
+  t=   582 s  WATCHING   [emergency] Emergency calls in zone-2: watching, no command
+                       why: 6 calls/min in zone-2 but no camera shows a collapse of the traffic (no trusted
+                         camera of zone-2 below 50% of its normal flow): no dispatch without camera evidence
+  t=  1112 s  DECISION   [emergency] Flood in zone-2: new alert situation
+                       why: both water sensors of zone-2 above 7 m and rising for 3 readings (z2-wl1 7.30 m,
+                         z2-wl2 7.01 m, 0.29 m apart); emergency engine: flood risk normal (index 0.25)
+                       → z2-wl1 → open                              Twin: done
+                       → z2-wl2 → open                              Twin: done
+  t=  1902 s  OVER       Flood in zone-2 is over
+                       why: z2-wl1 5.99 m and z2-wl2 5.78 m, both below 6 m
+                       → z2-wl1 → half                              Twin: done
+                       → z2-wl2 → half                              Twin: done
+  (AI System 1 read 6 more situation(s) and agreed with the rules: not listed)
+
+CHECKS (6/6 passed)
+  ✓  The Twin received set valve z2-wl1 open
+       seen: Twin received set_valve z2-wl1 open (executed True)
+  ✓  The Twin received set valve z2-wl2 open
+       seen: Twin received set_valve z2-wl2 open (executed True)
+  ✓  z2-wl1 stayed below 8.0
+       seen: z2-wl1 max 7.303464
+  ✓  z2-wl2 stayed below 8.0
+       seen: z2-wl2 max 7.013425
+  ✓  A situation was opened emergency flood
+       seen: Opened [emergency] Flood in zone-2 (alert)
+  ✓  The Twin never received switch grid
+       seen: the Twin never received it
+
+ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)
+  6 question(s) between axes, 4 situation(s) opened, 4 watch(es) without a command
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=open
+  ts=2026-10-17T12:23:32Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=open
+  ts=2026-10-17T12:35:59Z event=event_resolved event_id=ev-001 type=rain_storm zone_id=zone-2
+    resolved_by=expired
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl1
+    target_state=half
+  ts=2026-10-17T12:36:42Z event=command tool=set_valve caller=brain executed=True device_id=z2-wl2
+    target_state=half
+
+BY AXIS
+  emergency        2 decision(s),   4 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): T03-20261211-164448.jsonl

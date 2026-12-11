@@ -1,0 +1,54 @@
+PO02  A bin overflows (phase-1 mock city)
+====================================================================================================
+Result: PASS   source: mock   simulated: 1200.0 s
+
+Phase-1 scenario brought back on the mock Twin's waste bins (zN-bn1/bn2): bin z3-bn1 fills fast (a market day)
+  while z3-bn2 stays around 35 %.
+
+EXPECTED
+  twin: z3-bn1 climbs past 90 %; emptied, it drops to 3 %.
+  brain: Pollution: z3-bn1 at 90 % or more and the other bin of zone-3 fine: empty_bin z3-bn1 only. No
+    garbage-truck round for one bin.
+
+CHECKS
+  [ok] twin tool empty_bin device z3-bn1 state empty -> Twin received empty_bin z3-bn1 empty (executed True)
+  [ok] journal event event_resolved contains actuation:empty_bin -> {"ts": "2026-10-17T12:15:00Z", "event":
+    "event_resolved", "event_id": "ev-001", "type": "bin_fill", "zone_id": "zone-3", "resolved_by":
+    "actuation:empty_bin"}
+  [ok] no_twin tool empty_bin device z3-bn2 -> the Twin never received it
+  [ok] no_twin tool dispatch state waste_collection -> the Twin never received it
+
+WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-4 (watch)
+  a2a       A2A emergency → transportation: road_status (zone zone-3) because z3-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-3 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-3 below 50% of
+    its normal flow
+  situation Opened [emergency] Emergency calls in zone-3 (watch)
+  situation Opened [pollution] Bin z3-bn1 full (alert)
+  decision  [pollution] Bin z3-bn1 full: z3-bn1 at 90 % (limit 90 %); the other bins of zone-3 are fine
+    (z3-bn2 35 %): empty this bin, no truck round
+  action    [pollution] empty_bin: z3-bn1 empty because z3-bn1 at 90 % (limit 90 %); the other bins of zone-3
+    are fine (z3-bn2 35 %): empty this bin, no truck round: empty z3-bn1
+  a2a       A2A emergency → transportation: road_status (zone zone-4) because z4-ec1 reports 6 emergency
+    calls/min (threshold 6): is a camera of zone-4 showing a collapse of the traffic?
+  a2a       A2A transportation → emergency: road_status completed: no trusted camera of zone-4 below 50% of
+    its normal flow
+
+WHAT THE TWIN RECORDED (mock journal)
+  ts=2026-10-17T12:15:00Z event=event_resolved event_id=ev-001 type=bin_fill zone_id=zone-3
+    resolved_by=actuation:empty_bin
+  ts=2026-10-17T12:15:00Z event=command tool=empty_bin caller=brain executed=True device_id=z3-bn1
+    target_state=empty
+
+BY AXIS
+  brain            0 decision(s),   0 command(s),  0 refused
+  emergency        3 decision(s),   0 command(s),  0 refused
+  pollution        1 decision(s),   1 command(s),  0 refused
+  transportation   0 decision(s),   0 command(s),  0 refused
+
+Full record (every reading, verdict and answer, one JSON per line): PO02-20261210-003851.jsonl

@@ -22,7 +22,14 @@ Steps ({"at": sim seconds, "do": ...}):
     guardian_down  {"value": true|false}            the mock Guardian stops / resumes answering
     cut_link       {"seconds": n}                   the Brain's link to the Twin is cut for n sim seconds (both sources)
     actuator_fault {"value": true|false}            every command fails on the Brain's actuator channel (both sources)
+    camera_scene   {"zone_id", "scene": clear|smoke|fire}   Brain-only mock street camera zN-cam1 shows that scene (frames
+                                                    from brain/mocks/cctv/), watched by the YOLOv8 model (citybrain/vision.py)
 Any step and any check may carry "modes": ["mock"] or ["live"].
+
+"city": "phase1" (mock only) turns on the phase-1 extension for the run: seismic stations zN-ss1, waste bins
+zN-bn1/bn2, the events earthquake, bin_fill and rush_hour, the tool empty_bin and the dispatch types earthquake and
+waste_collection. It is turned off again when the run ends, so every other scenario and the live path never see it.
+"agent_params": {"<axis>": {"<key>": value}} (mock only) sets agent options for that run only (e.g. reroute_on_crash).
 
 Checks (all must pass):
     {"expect": "action", "agent"?, "tool"?, "device"?, "zone"?, "state"?}     an action the Brain sent
@@ -33,6 +40,7 @@ Checks (all must pass):
     {"expect": "value", "device", "below"?|"above"?, "max"?: true}  mock: the device stayed below/above (max over the run)
     {"expect": "decision", "status"?, "tool"?}      a decision record (the brain.decisions message)
     {"expect": "ignored", "device"}   {"expect": "situation", "axis", "kind"?}   {"expect": "feedback_refused"}
+    {"expect": "before", "first": {twin filters}, "then": {twin filters}}   mock: the Twin received first before then
     {"expect": "record", "kind", "contains"}        {"expect": "system", "contains"}   {"expect": "conflict"}   {"expect": "error"}
 """
 from __future__ import annotations
@@ -47,6 +55,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .config import BRAIN_DIR
+from .story import StoryBuilder, story_text, step_text
 
 SCENARIO_DIR = BRAIN_DIR / "mocks" / "scenarios"
 
@@ -127,6 +136,15 @@ def evaluate(records: List[dict], checks: List[dict], twin=None, maxima: Optiona
                 hits = [j for j in journal if j.get("event") == c["event"] and c.get("contains", "") in json.dumps(j)]
                 ok = bool(hits) if e == "journal" else not hits
                 got = json.dumps(hits[0]) if hits else f"no {c['event']} in the Twin journal"
+        elif e == "before":
+            if twin is None:
+                ok, got = True, "skipped: needs the mock Twin"
+            else:
+                i1 = next((i for i, j in enumerate(commands) if j.get("executed") and _match_target(j, c["first"])), None)
+                i2 = next((i for i, j in enumerate(commands) if j.get("executed") and _match_target(j, c["then"])), None)
+                ok = i1 is not None and i2 is not None and i1 < i2
+                got = (f"command #{i1 + 1 if i1 is not None else '-'} ({_describe(c['first'])}) then "
+                       f"#{i2 + 1 if i2 is not None else '-'} ({_describe(c['then'])})")
         elif e == "value":
             if maxima is None:
                 ok, got = True, "skipped: needs the mock Twin"
@@ -193,6 +211,7 @@ class ScenarioRunner:
         self.start_seq: Optional[int] = None
         self.maxima: Dict[str, tuple] = {}
         self.spot = None              # (the control center reads it; there is no spotlight on Triplet C)
+        self.story = StoryBuilder(spec)   # the run told step by step (report and dashboard map)
 
     def stop(self) -> bool:
         if self.state not in ("starting", "running"):
@@ -203,15 +222,16 @@ class ScenarioRunner:
     def view(self) -> dict:
         return {"id": self.spec["id"], "name": self.spec.get("name"), "axis": self.spec.get("axis"), "state": self.state,
                 "t": round(self.t, 1), "duration_s": self.spec.get("duration_s"), "log": self.log_path.name,
-                "result": (self.result or {}).get("verdict"), "focus": {"zones": self.spec.get("zones", [])}}
+                "result": (self.result or {}).get("verdict"), "focus": {"zones": self.spec.get("zones", [])},
+                "story_lines": len(self.story.lines)}
 
     def _twin(self):
         return getattr(self.brain.source, "twin", None)
 
-    def _log(self, text: str, severity: str = "info") -> None:
+    def _log(self, text: str, severity: str = "info", payload: Optional[dict] = None) -> None:
         b = self.brain
         b.audit.write("system", None, b.source.name, f"{self.spec['id']}: {text}", severity=severity,
-                      scenario_id=self.spec["id"])
+                      payload=payload, scenario_id=self.spec["id"])
 
     def _apply(self, s: dict) -> None:
         b, twin, do = self.brain, self._twin(), s["do"]
@@ -255,6 +275,30 @@ class ScenarioRunner:
             b.source.link_cut_passes = max(1, int(round(float(s.get("seconds", 10)) / step)))
         elif do == "actuator_fault":
             b.source.actuator_fault = bool(s.get("value", True))
+        elif do == "camera_scene":
+            vis = b.orch.vision
+            if vis is None or not vis.on:
+                self._log(f"camera_scene skipped: camera vision is off ({getattr(vis, 'error', 'disabled')})", "alert")
+                return
+            now = b.orch.city.now.timestamp() if b.orch.city.now else 0.0
+            vis.set_scene(s["zone_id"], s["scene"], now)
+            self._log(f"camera_scene {json.dumps(args)}")
+
+    def _phase1(self, on: bool) -> None:
+        """The phase-1 extension (mock Twin only): devices, events and tools the Triplet C Twin does not have."""
+        from .contracts import set_mock_extensions
+        twin = self._twin()
+        if twin is None or not hasattr(twin, "set_extended"):
+            return
+        twin.set_extended(on)
+        set_mock_extensions(on)
+        # the extension devices are created anew (their seq restarts at 1, like a rebooted device): forget what the
+        # Brain saw from them in an earlier run, or every reading of the next run is refused as a replayed frame
+        norm = getattr(self.brain.source, "norm", None)
+        if norm is not None and hasattr(norm, "last_seen"):
+            for dev in [d for d in norm.last_seen if d.split("-")[-1][:2] in ("ss", "bn")]:
+                norm.last_seen.pop(dev, None)
+        self.brain.source.refresh_registry(force=True)
 
     def _reset(self) -> None:
         twin, g = self._twin(), getattr(self.brain.guardian, "g", None)
@@ -280,6 +324,8 @@ class ScenarioRunner:
         if spec.get("invalid"):
             self.result = {"id": spec["id"], "verdict": "FAIL", "checks": [], "error": spec["name"]}
             return self.result
+        if spec.get("city") == "phase1" and self._twin() is None:
+            spec = {**spec, "modes": ["mock"]}
         if b.source.name not in spec.get("modes", ["mock", "live"]):
             self.result = {"id": spec["id"], "verdict": "SKIPPED", "checks": [],
                            "error": f"this scenario does not run on the {b.source.name} source"}
@@ -287,14 +333,20 @@ class ScenarioRunner:
             return self.result
         fh = open(self.log_path, "w", encoding="utf-8")
         b.audit.add_sink(fh)
+        b.audit.add_sink(self.story)
         self.state = "running"
         twin = self._twin()
         try:
             with b.lock:
                 self._reset()
+                self._phase1(spec.get("city") == "phase1")
                 if twin is not None:
                     twin.journal.clear()
                 b.orch.fresh_start()
+                if twin is not None:
+                    for axis, params in (spec.get("agent_params") or {}).items():
+                        if axis in b.orch.agents:
+                            b.orch.agents[axis].p.update(params)
                 b.orch.scenario_id = spec["id"]
                 b.source.norm.scenario_id = spec["id"]
                 self.start_seq = b.audit.last_seq
@@ -308,6 +360,9 @@ class ScenarioRunner:
             snap0 = b.source.snapshot() or {}
             from .contracts import parse_ts
             t0 = twin.now if twin is not None else (parse_ts(snap0.get("sim_time")) or datetime.now(timezone.utc))
+            b.audit.write("system", None, b.source.name, f"{spec['id']}: simulation clock starts at {t0.isoformat()}",
+                          payload={"sim_start": t0.isoformat()}, scenario_id=spec["id"])
+            self.story.clock = lambda: self._sim_t(t0)
             steps = sorted(spec.get("steps", []), key=lambda s: s.get("at", 0))
             dur = float(spec.get("duration_s", 600))
             i, wall0 = 0, time.monotonic()
@@ -316,6 +371,9 @@ class ScenarioRunner:
                 while i < len(steps) and steps[i].get("at", 0) <= self.t:
                     with b.lock:
                         self._apply(steps[i])
+                        if not steps[i].get("modes") or b.source.name in steps[i]["modes"]:
+                            self._log(f"step at {steps[i].get('at', 0)} s: {step_text(steps[i])}",
+                                      payload={"step": steps[i]})
                     i += 1
                 if self.drive:
                     b.step()
@@ -339,7 +397,7 @@ class ScenarioRunner:
                     self.result = {"id": spec["id"], "name": spec.get("name"), "verdict": verdict, "checks": checks,
                                    "log": str(self.log_path), "records": len(recs), "source": b.source.name,
                                    "sim_s": round(self.t, 1)}
-                self.result["report"] = write_report(self.log_path, spec, self.result, recs, twin)
+                self.result["report"] = write_report(self.log_path, spec, self.result, recs, twin, self.story)
                 b.audit.write("system", None, b.source.name, f"Scenario {spec['id']} finished: {self.result['verdict']}",
                               severity="info" if self.result["verdict"] in ("PASS", "STOPPED") else "alert",
                               payload={k: v for k, v in self.result.items() if k != "report"}, scenario_id=spec["id"])
@@ -347,11 +405,19 @@ class ScenarioRunner:
                 b.source.norm.scenario_id = None
                 if twin is not None:
                     self._reset()
+                    self._phase1(False)
+                    for axis in (spec.get("agent_params") or {}):
+                        if axis in b.orch.agents:
+                            b.orch.agents[axis].p = b.cfg.agent(axis)
                     b.source.speed = 1.0
             self.state = self.result["verdict"].lower()
             return self.result
         finally:
+            if spec.get("city") == "phase1":
+                with b.lock:
+                    self._phase1(False)
             b.audit.remove_sink(fh)
+            b.audit.remove_sink(self.story)
             fh.close()
 
 
@@ -361,13 +427,54 @@ def _wrap(text: str, indent: str, width: int = 110) -> str:
     return textwrap.fill(str(text), width=width, initial_indent=indent, subsequent_indent=indent + "  ")
 
 
-def write_report(log_path: Path, spec: dict, result: dict, recs: List[dict], twin=None) -> Optional[str]:
-    """A plain-text report beside the .jsonl log: verdict and checks, what each axis decided and sent (in simulation
-    time), what the Twin received, then a count per axis. Never raises: a report must not change a run."""
+_CHECK_WHAT = {"action": "The Brain sent", "no_action": "The Brain never sent", "twin": "The Twin received",
+               "no_twin": "The Twin never received", "decision": "A decision record", "situation": "A situation was opened",
+               "ignored": "The Guardian's refusal was respected for", "feedback_refused": "The Twin refused a command and the Brain logged it",
+               "conflict": "A conflict between two axes was logged", "error": "An error was logged",
+               "journal": "The Twin's journal shows", "no_journal": "The Twin's journal never shows",
+               "value": "The device value", "before": "Order of commands", "record": "A record", "system": "A system message",
+               "max_actions": "Number of commands sent"}
+
+
+def check_text(c: dict) -> str:
+    """A check in words: 'The Twin received set_signal_plan z1-tc1 red_restriction'."""
+    e = c.get("expect")
+    if e == "max_actions":
+        return f"At most {c.get('value')} command(s) sent"
+    if e == "before":
+        f, t = c.get("first") or {}, c.get("then") or {}
+        w = lambda x: " ".join(str(x[k]).replace("_", " ") for k in ("tool", "device", "zone", "state") if x.get(k))
+        return f"The Twin received {w(f)} before {w(t)}"
+    if e == "value":
+        lim = f"below {c['below']}" if "below" in c else f"above {c.get('above')}"
+        return f"{c.get('device')} stayed {lim}"
+    if e in ("record", "system"):
+        return f"{_CHECK_WHAT[e]} ({c.get('kind', 'system')}) mentions '{c.get('contains')}'"
+    parts = [c.get("agent"), c.get("tool"), c.get("device"), c.get("zone"), c.get("state"), c.get("status"),
+             c.get("axis"), c.get("kind"), c.get("event"), c.get("contains")]
+    return f"{_CHECK_WHAT.get(e, e)} " + " ".join(str(x).replace("_", " ") if x in (c.get("tool"), c.get("state")) else str(x)
+                                                  for x in parts if x not in (None, "")).strip()
+
+
+def write_report(log_path: Path, spec: dict, result: dict, recs: List[dict], twin=None,
+                 story: Optional[StoryBuilder] = None) -> Optional[str]:
+    """A plain-text report beside the .jsonl log, written to be read top to bottom: the verdict, the story of the run
+    in simulation time (trigger, situations, questions between axes, decisions with their commands and the Twin's
+    answer, conflicts, Guardian refusals) in the scenario's zones, the checks in words, then what happened elsewhere
+    in the city and what the Twin recorded. Never raises: a report must not change a run."""
     try:
         path = Path(log_path).with_suffix(".txt")
-        out = [f"{spec['id']}  {spec.get('name', '')}", "=" * 100,
-               f"Result: {result.get('verdict')}   source: {result.get('source')}   simulated: {result.get('sim_s', '?')} s", ""]
+        if story is None:
+            story = StoryBuilder(spec)
+            for r in recs:
+                story.feed(r)
+        checks = result.get("checks") or []
+        passed = sum(1 for c in checks if c["pass"])
+        zones = ", ".join(spec.get("zones") or []) or "the whole city"
+        out = [f"{spec['id']}  {spec.get('name', '')}", "=" * 112,
+               f"RESULT  {result.get('verdict')}" + (f"   {passed}/{len(checks)} checks passed" if checks else "")
+               + f"   source: {result.get('source')}   simulated: {result.get('sim_s', result.get('stopped_at_s', '?'))} s"
+               + f"   zones: {zones}", ""]
         if spec.get("description"):
             out += [_wrap(spec["description"], ""), ""]
         exp = spec.get("expected") or {}
@@ -375,37 +482,47 @@ def write_report(log_path: Path, spec: dict, result: dict, recs: List[dict], twi
             out.append("EXPECTED")
             out += [_wrap(f"{k}: {v}", "  ") for k, v in exp.items()]
             out.append("")
-        if result.get("checks"):
-            out.append("CHECKS")
-            for c in result["checks"]:
-                out.append(_wrap(f"[{'ok' if c['pass'] else 'FAIL'}] {c['check']['expect']} {_describe(c['check'])} -> {c['observed']}", "  "))
+        sv = story.view()
+        out.append(f"WHAT HAPPENED, STEP BY STEP (simulation time from the start of the run; zones: {zones})")
+        out += story_text(sv) or ["  nothing happened in these zones"]
+        if sv.get("ai_agree"):
+            out.append(_wrap(f"(AI System 1 read {sv['ai_agree']} more situation(s) and agreed with the rules: not listed)", "  ", 112))
+        out.append("")
+        if checks:
+            out.append(f"CHECKS ({passed}/{len(checks)} passed)")
+            for c in checks:
+                out.append(_wrap(f"{'✓' if c['pass'] else '✗ FAIL'}  {check_text(c['check'])}", "  ", 112))
+                out.append(_wrap(f"seen: {c['observed']}", "       ", 112))
             out.append("")
-        out.append("WHAT THE BRAIN DID (decisions with a command, requests between axes, refusals)")
+        bg = sv.get("background") or {}
+        if bg:
+            names = {"ask": "question(s) between axes", "situation": "situation(s) opened", "hold": "watch(es) without a command",
+                     "decision": "decision(s) with commands", "closed": "situation(s) closed", "update": "update(s)",
+                     "guardian": "Guardian refusal(s)", "conflict": "conflict(s)", "trigger": "trigger(s)",
+                     "refused reading": "reading(s) refused at the door (listed below)"}
+            out.append("ELSEWHERE IN THE CITY (other zones, routine background, not part of this scenario)")
+            out.append(_wrap(", ".join(f"{v} {names.get(k, k)}" for k, v in sorted(bg.items(), key=lambda x: -x[1])), "  "))
+            out.append("")
         counts: Dict[str, Dict[str, int]] = {}
         for r in recs:
-            k = r["kind"]
-            axis = r.get("axis") or "brain"
+            k, axis = r["kind"], r.get("axis") or "brain"
             c = counts.setdefault(axis, {"decisions": 0, "commands": 0, "refused": 0})
-            if k == "decision":
+            if k == "decision" and "no action needed" not in r["summary"]:
                 c["decisions"] += 1
             if k == "action":
                 c["commands"] += 1
-            if k in ("conflict",) or (k == "feedback" and "refused" in r["summary"]):
+            if k == "conflict" or (k == "feedback" and "refused" in r["summary"]):
                 c["refused"] += 1
-            if k in ("action", "a2a", "conflict", "situation") or (k == "feedback" and "refused" in r["summary"]) \
-                    or (k == "ignored" and "Reading refused" not in r["summary"]) or (k == "decision" and "no action needed" not in r["summary"]):
-                if k == "a2a" and (" working: " in r["summary"] or "submitted" in r["summary"]):
-                    continue
-                out.append(_wrap(f"{k:<9} {r['summary']}", "  "))
         refused = [r for r in recs if r["kind"] == "ignored" and "Reading refused" in r["summary"]]
         if refused:
-            out += ["", f"READINGS REFUSED ({len(refused)}, first per device)"] + [_wrap(r["summary"], "  ") for r in refused[:12]]
+            out += [f"READINGS REFUSED AT THE DOOR ({len(refused)}, first per device)"] + [_wrap(r["summary"], "  ") for r in refused[:12]] + [""]
         if twin is not None:
             cmds = [j for j in twin.journal if j.get("event") in ("command", "containment", "event_resolved", "event_escalated")]
-            out += ["", "WHAT THE TWIN RECORDED (mock journal)"]
+            out += ["WHAT THE TWIN RECORDED (mock journal)"]
             out += [_wrap(" ".join(f"{k}={v}" for k, v in j.items()), "  ") for j in cmds[:60]] or ["  nothing"]
-        out += ["", "BY AXIS"] + [f"  {a:<15}{v['decisions']:>3} decision(s), {v['commands']:>3} command(s), {v['refused']:>2} refused"
-                                  for a, v in sorted(counts.items())]
+            out.append("")
+        out += ["BY AXIS"] + [f"  {a:<15}{v['decisions']:>3} decision(s), {v['commands']:>3} command(s), {v['refused']:>2} refused"
+                             for a, v in sorted(counts.items()) if any(v.values())]
         out += ["", f"Full record (every reading, verdict and answer, one JSON per line): {Path(log_path).name}"]
         path.write_text("\n".join(out) + "\n", encoding="utf-8")
         return str(path)
