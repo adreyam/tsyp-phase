@@ -1486,36 +1486,231 @@
     }
     return `<g class="gm-roads">${roads}</g><g>${zones}</g><g>${cmds}</g><g>${devs}</g><g>${sits}</g>`;
   }
-  // units on their way: drive from the nearest station along the streets to the zone; redrawn only when the set changes
-  function gmUnits(m) {
+  // ------------------------------------------------------------------ what is really happening in the city, drawn
+  // where it happens: the events the running scenario put on the city (fire, flood, crash, quake, overload, bins,
+  // rush hour, tampered devices), traffic that follows the cameras, and units that drive the streets to the spot.
+  // Intensity follows the sensors (water level, AQI, flow, load); an event fades when the Brain's situation is over.
+  const FX_SIT = { traffic_accident: ["accident"], fire: ["fire", "fire_queued"], rain_storm: ["flood"], grid_overload: ["overload"],
+    air_hazard: ["air"], earthquake: ["earthquake", "tremor"], bin_fill: ["bins", "bin_full"], rush_hour: ["jam"] };
+  const FX_SPOT = { traffic_accident: "tc1", fire: "aq1", rain_storm: "wl1", grid_overload: "pl1", air_hazard: "aq1", earthquake: "ss1", bin_fill: "bn1", rush_hour: "tc1" };
+  function gmSpot(z, key) {            // the centre of a device's block, or its crossing
+    const spot = (GM_DEV[z] || {})[key]; if (!spot) { const [x, y] = gmZoneCenter(z); return { x, y, cross: false }; }
+    if (spot[0] === "+") { const { c, r } = gmCell(spot.slice(1)), [x, y] = gmCross(c, r); return { x, y, cross: true }; }
+    const { c, r } = gmCell(spot), [x, y] = gmBlock(c, r); return { x: x + GM.B / 2, y: y + GM.B / 2, cross: false };
+  }
+  const gmVal = (m, id) => { for (const z of ZONE_IDS) for (const d of ((m.zones[z] || {}).devices || [])) if (d.id === id) return d; return null; };
+  // the events on the city now: from the running scenario's steps, ended once the Brain closed the matching situation
+  function gmEvents(m, st) {
+    if (!m || !m.zones || !st || !st.running || !(st.running.state === "running" || st.running.state === "starting")) return [];
+    const t = Number(st.running.t) || 0, out = [];
+    (st.steps || []).forEach((s, i) => {
+      if ((s.at || 0) > t) return;
+      if (s.do === "inject_event") {
+        const z = s.zone_id; if (!GM_ZONES[z]) return;
+        if (t > (s.at || 0) + (Number(s.duration_s) || 900)) return;
+        const sits = ((m.zones[z] || {}).situations || []).filter(x => (FX_SIT[s.type] || []).includes(x.kind));
+        const over = sits.length && sits.every(x => x.status === "resolved") && Date.parse(sits[0].updated || 0) > 0;
+        const handled = sits.some(x => x.status === "contained");
+        const key = s.device_id ? String(s.device_id).split("-")[1] : FX_SPOT[s.type];
+        out.push({ i, type: s.type, z, dev: s.device_id || `z${z.slice(-1)}-${key}`, key, spot: gmSpot(z, key), over, handled, intensity: Number(s.intensity) || 1 });
+      } else if (s.do === "inject_attack" && s.target_device_id) {
+        const z = "zone-" + String(s.target_device_id)[1], key = String(s.target_device_id).split("-")[1];
+        if (GM_ZONES[z]) out.push({ i, type: "attack", cap: s.capability, z, dev: s.target_device_id, key, spot: gmSpot(z, key) });
+      }
+    });
+    return out;
+  }
+  const r1 = (a, b) => (a + b * 7919) % 97 / 97;   // stable pseudo random from two ints
+  function fxFire(e, m) {
+    const { x, y } = e.spot, aq = Number((gmVal(m, `z${e.z.slice(-1)}-aq1`) || {}).value) || 120;
+    const k = e.over ? 0 : e.handled ? 0.55 : Math.min(1.4, 0.7 + aq / 300);
+    let g = `<g class="fx-fire"><title>Fire in ${esc(e.z)}${e.handled ? ", the fire crew is on it" : ""}</title>`;
+    g += `<rect x="${x - 38}" y="${y - 38}" width="76" height="76" rx="6" fill="#2a1208" opacity="${e.over ? .35 : .75}"/>`;
+    if (k > 0) {
+      g += `<circle cx="${x}" cy="${y}" r="${44 * k}" fill="url(#fx-glow)" class="fx-flicker"/>`;
+      for (let j = 0; j < 5; j++) {
+        const fx = x - 22 + j * 11, h = (22 + r1(j, 3) * 18) * k, d = `M${fx - 7} ${y + 14} Q${fx - 9} ${y + 14 - h * .5} ${fx} ${y + 14 - h} Q${fx + 9} ${y + 14 - h * .5} ${fx + 7} ${y + 14} Z`;
+        g += `<path d="${d}" fill="${j % 2 ? "#ffb020" : "#ff5a1f"}" class="fx-flame" style="animation-delay:${-j * .17}s"/>`;
+      }
+      g += `<path d="M${x - 10} ${y + 14} Q${x} ${y - 10 * k} ${x + 10} ${y + 14} Z" fill="#fff3a0" class="fx-flame" style="animation-delay:-.3s"/>`;
+    }
+    for (let j = 0; j < 6; j++)   // smoke rising and drifting with the wind
+      g += `<circle cx="${x - 8 + j * 4}" cy="${y - 10}" r="${10 + j * 2}" fill="#5b5f66" opacity="0"><animate attributeName="cy" from="${y - 10}" to="${y - 120}" dur="4.5s" begin="${-j * .75}s" repeatCount="indefinite"/>
+        <animate attributeName="cx" from="${x - 8 + j * 4}" to="${x + 40 + j * 4}" dur="4.5s" begin="${-j * .75}s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="${e.over ? "0;.25;0" : ".55;.35;0"}" dur="4.5s" begin="${-j * .75}s" repeatCount="indefinite"/></circle>`;
+    if (e.handled) g += `<g class="fx-spray"><path d="M${x + 46} ${y + 30} Q${x + 30} ${y - 10} ${x + 4} ${y - 4}" stroke="#7cc7ff" stroke-width="4" fill="none" stroke-dasharray="4 5" class="fx-water"/>
+        <path d="M${x - 46} ${y + 30} Q${x - 30} ${y - 10} ${x - 4} ${y - 4}" stroke="#7cc7ff" stroke-width="4" fill="none" stroke-dasharray="4 5" class="fx-water"/></g>`;
+    return g + `</g>`;
+  }
+  function fxFlood(e, m) {
+    const n = e.z.slice(-1), lv = Math.max(...["wl1", "wl2"].map(k => Number((gmVal(m, `z${n}-${k}`) || {}).value) || 0));
+    const k = e.over ? 0 : Math.max(0, Math.min(1.3, (lv - 5) / 3));     // 5 m dry, 8 m deep water
+    const [zx, zy, zw, zh] = gmZoneBox(e.z);
+    let g = `<g class="fx-flood"><title>Storm over ${esc(e.z)}: water ${lv.toFixed(1)} m</title>`;
+    if (!e.over) {                       // rain over the whole zone
+      g += `<g clip-path="url(#fx-clip-${esc(e.z)})" opacity=".55">`;
+      for (let j = 0; j < 46; j++) {
+        const rx = zx + r1(j, 1) * zw, ry = zy + r1(j, 2) * zh;
+        g += `<line x1="${rx}" y1="${ry}" x2="${rx - 5}" y2="${ry + 14}" stroke="#9fd0ff" stroke-width="1.4"><animateTransform attributeName="transform" type="translate" from="0 -40" to="-12 ${zh * .5}" dur="${.7 + r1(j, 5) * .5}s" begin="${-r1(j, 7)}s" repeatCount="indefinite"/></line>`;
+      }
+      g += `</g>`;
+    }
+    if (k > 0) for (const key of ["wl1", "wl2"]) {   // water spreading over the streets around each water sensor
+      const s = gmSpot(e.z, key), rr = 30 + 70 * k;
+      g += `<ellipse cx="${s.x}" cy="${s.y + 30}" rx="${rr * 1.3}" ry="${rr * .8}" fill="#2f7fd0" opacity="${.25 + .3 * k}" class="fx-ripple"/>
+        <ellipse cx="${s.x}" cy="${s.y + 30}" rx="${rr * .8}" ry="${rr * .5}" fill="#4b9be6" opacity="${.25 + .25 * k}"/>`;
+    }
+    return g + `</g>`;
+  }
+  function fxCrash(e, m) {
+    const x = e.spot.x - 34, y = e.spot.y;          // on the west approach, just before the junction
+    if (e.over) return `<g opacity=".5"><title>Crash cleared</title><circle cx="${x}" cy="${y}" r="6" fill="#ffb020"/></g>`;
+    return `<g class="fx-crash"><title>Crash at ${esc(e.dev)}: the junction is blocked</title>
+      <circle cx="${x}" cy="${y}" r="30" fill="#ff8a00" opacity=".22" class="fx-blink"/><g transform="translate(${x} ${y}) scale(1.5) translate(${-x} ${-y})">
+      <g transform="translate(${x - 9} ${y - 3}) rotate(28)"><rect x="-10" y="-5.5" width="20" height="11" rx="2" fill="#d9dee7" stroke="#111"/><rect x="4" y="-5.5" width="6" height="11" fill="#8a8f98"/></g>
+      <g transform="translate(${x + 8} ${y + 5}) rotate(-64)"><rect x="-10" y="-5.5" width="20" height="11" rx="2" fill="#c9372c" stroke="#111"/><rect x="-10" y="-5.5" width="6" height="11" fill="#7a1f19"/></g>
+      ${[0, 1, 2, 3, 4].map(j => `<circle cx="${x - 12 + j * 6}" cy="${y + 12 - j * 3}" r="1.6" fill="#cfd5dd"/>`).join("")}
+      <path d="M${x + 18} ${y - 28} l9 16 h-18 z" fill="#ffb020" stroke="#111"/><text x="${x + 18}" y="${y - 15}" text-anchor="middle" class="fx-t">!</text>
+      <circle cx="${x - 16}" cy="${y - 8}" r="3" fill="#ff8a00" class="fx-blink"/><circle cx="${x + 16}" cy="${y + 10}" r="3" fill="#ff8a00" class="fx-blink" style="animation-delay:-.4s"/></g></g>`;
+  }
+  function fxOverload(e, m) {
+    const n = e.z.slice(-1), d = gmVal(m, `z${n}-pl1`) || {}, load = Number(d.value) || 0, shed = ((d.actuator_state || {}).grid_state) === "shed";
+    const { x, y } = e.spot; let g = `<g class="fx-power"><title>${esc(e.z)} substation ${load.toFixed(0)} MW${shed ? ", load shed: part of the zone is without power" : ""}</title>`;
+    if (load > 100 && !e.over) for (let j = 0; j < 3; j++)
+      g += `<path d="M${x - 14 + j * 14} ${y - 30} l-6 12 h8 l-6 14" stroke="#ffe066" stroke-width="2.5" fill="none" class="fx-spark" style="animation-delay:${-j * .2}s"/>`;
+    if (load > 108 && !e.over) g += `<circle cx="${x}" cy="${y}" r="38" fill="none" stroke="#ffe066" stroke-width="2" class="fx-inc"/>`;
+    if (shed) {                         // rolling blackout: half of the zone's blocks go dark
+      const [a, b, c2, d2] = GM_ZONES[e.z].r;
+      for (let r = b; r <= d2; r++) for (let c = a; c <= c2; c++) if ((r + c) % 2 === 0) {
+        const [bx, by] = gmBlock(c, r);
+        g += `<rect x="${bx}" y="${by}" width="${GM.B}" height="${GM.B}" rx="6" fill="#020407" opacity=".62"/>`;
+      }
+      const [cx, cy] = gmZoneCenter(e.z);
+      g += `<rect x="${cx - 70}" y="${cy - 12}" width="140" height="24" rx="12" fill="#111821" stroke="#ffe066"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" class="fx-t" style="fill:#ffe066">⚡ load shed: power cut</text>`;
+    }
+    return g + `</g>`;
+  }
+  function fxQuake(e, m) {
+    const [zx, zy, zw, zh] = gmZoneBox(e.z), mmi = Number((gmVal(m, `z${e.z.slice(-1)}-ss1`) || {}).value) || 0;
+    if (e.over) return "";
+    let g = `<g class="fx-quake ${mmi >= 5 ? "strong" : ""}"><title>Earthquake: ${esc(e.z)} shaking at MMI ${mmi.toFixed(1)}</title>`;
+    for (let j = 0; j < 7; j++) {
+      const cx = zx + 30 + r1(j, 11) * (zw - 60), cy = zy + 30 + r1(j, 13) * (zh - 60);
+      g += `<path d="M${cx} ${cy} l12 6 l-6 10 l14 8 l-4 12" stroke="#1a1208" stroke-width="2.5" fill="none" opacity=".85"/>
+        <circle cx="${cx + 10}" cy="${cy + 18}" r="14" fill="#a08b6a" opacity=".3" class="fx-dust" style="animation-delay:${-j * .4}s"/>`;
+    }
+    return g + `</g>`;
+  }
+  function fxBins(e, m) {
+    const n = e.z.slice(-1); let g = "";
+    for (const key of ["bn1", "bn2"]) {
+      const d = gmVal(m, `z${n}-${key}`); if (!d) continue;
+      const v = Number(d.value) || 0; if (v < 75) continue;
+      const s = gmSpot(e.z, key), k = Math.min(1.5, (v - 70) / 25);
+      g += `<g><title>${esc(d.id)} ${v.toFixed(0)} % full</title>${[0, 1, 2, 3, 4, 5].map(j => `<circle cx="${s.x + 20 + (j % 3) * 7 * k}" cy="${s.y + 24 - Math.floor(j / 3) * 6 * k}" r="${3 + 2 * k}" fill="${["#6b5a3a", "#3f6a55", "#8a6d3b"][j % 3]}"/>`).join("")}
+        <rect x="${s.x + 14}" y="${s.y + 18}" width="${10}" height="14" rx="2" fill="#2fb7a3" stroke="#111"/></g>`;
+    }
+    return g;
+  }
+  function fxAttack(e) {
+    const { x, y } = e.spot, lab = { device_physical: "sensor tampered", sensor_fault: "sensor fault", device_key: "stolen key", rogue: "rogue device", link: "link attacked", actuator: "actuator hijacked" }[e.cap] || e.cap;
+    const w = 14 + lab.length * 6.2;
+    return `<g class="fx-attack"><title>Attack on ${esc(e.dev)}: ${esc(lab)}</title><circle cx="${x}" cy="${y}" r="20" fill="none" stroke="#ff3b6b" stroke-width="2" stroke-dasharray="3 3" class="fx-glitch"/>
+      <rect x="${x - w / 2}" y="${y + 24}" width="${w}" height="16" rx="8" fill="#ff3b6b"/><text x="${x}" y="${y + 35.5}" text-anchor="middle" class="fx-t" style="fill:#fff">☠ ${esc(lab)}</text></g>`;
+  }
+  function gmFx(m, st) {
+    if (!m || !m.zones) return { svg: "", key: "" };
+    const ev = gmEvents(m, st); let g = "";
+    for (const e of ev) {
+      if (e.type === "fire") g += fxFire(e, m);
+      else if (e.type === "rain_storm") g += fxFlood(e, m);
+      else if (e.type === "traffic_accident") g += fxCrash(e, m);
+      else if (e.type === "grid_overload") g += fxOverload(e, m);
+      else if (e.type === "earthquake") g += fxQuake(e, m);
+      else if (e.type === "bin_fill") g += fxBins(e, m);
+      else if (e.type === "air_hazard") { const [cx, cy] = gmZoneCenter(e.z); g += `<g opacity=".5">${[0, 1, 2, 3].map(j => `<circle cx="${cx - 60 + j * 40}" cy="${cy - 20 + (j % 2) * 30}" r="50" fill="#8c7b5a" class="fx-dust"/>`).join("")}</g>`; }
+      else if (e.type === "attack") g += fxAttack(e);
+    }
+    // smog: wherever the air is bad, a brown haze over the block of the air sensor (fire smoke, traffic)
+    for (const z of ZONE_IDS) {
+      const d = gmVal(m, `z${z.slice(-1)}-aq1`); const v = d ? Number(d.value) || 0 : 0; if (v < 140) continue;
+      const s = gmSpot(z, "aq1"), k = Math.min(1, (v - 140) / 80);
+      g += `<g pointer-events="none" opacity="${(.18 + .3 * k).toFixed(2)}">${[0, 1, 2].map(j => `<circle cx="${s.x - 40 + j * 40}" cy="${s.y - 30 + (j % 2) * 18}" r="${46 + 20 * k}" fill="#7a6a4c" class="fx-drift" style="animation-delay:${-j * 2}s"/>`).join("")}</g>`;
+    }
+    return { svg: g, key: g.length + ":" + ev.map(e => e.type + e.z + e.over + e.handled).join("|") };
+  }
+
+  // traffic at each camera: queued (stopped, brake lights) at a red, closed or blocked junction; flowing fast on a
+  // green wave; the number of cars follows the camera's flow
+  function gmTraffic(m, st) {
     if (!m || !m.zones) return { key: "", svg: "" };
-    const out = [];
+    const crashes = new Set(gmEvents(m, st).filter(e => e.type === "traffic_accident" && !e.over).map(e => e.dev));
+    let g = "", key = "";
+    for (const z of ZONE_IDS) for (const d of ((m.zones[z] || {}).devices || [])) {
+      if (d.family !== "traffic_camera") continue;
+      const p = gmSpot(z, String(d.id).split("-")[1]); if (!p.cross) continue;
+      const flow = Number(d.value) || 0, act = (d.actuator_state || {}).signal_plan || "normal";
+      const stopped = act === "all_red" || act === "red_restriction" || crashes.has(d.id);
+      const n = Math.max(1, Math.min(9, Math.round((stopped ? Math.max(flow, 90) : flow) / 18)));
+      const fast = act === "green_wave", col = ["#d9dee7", "#e0b341", "#6aa6e8", "#9aa5b4", "#cf5f5f"];
+      key += `${d.id}:${act}:${n}:${stopped}|`;
+      if (stopped) {   // a queue waiting on the west and north approaches
+        for (let j = 0; j < n; j++) {
+          const hx = p.x - (crashes.has(d.id) ? 72 : 22) - j * 11, vy = p.y - 22 - j * 11;
+          g += `<g><rect x="${hx - 4.5}" y="${p.y + 1.5}" width="9" height="5" rx="1.5" fill="${col[j % 5]}"/><circle cx="${hx - 4}" cy="${p.y + 4}" r="1.3" fill="#ff3b30"/></g>`;
+          if (j < n - 2) g += `<g><rect x="${p.x - 6.5}" y="${vy - 4.5}" width="5" height="9" rx="1.5" fill="${col[(j + 2) % 5]}"/><circle cx="${p.x - 4}" cy="${vy - 4}" r="1.3" fill="#ff3b30"/></g>`;
+        }
+        g += `<title>${esc(d.id)}: traffic stopped (${act === "normal" ? "junction blocked" : act.replace(/_/g, " ")}), ${fmt(flow)} veh/min</title>`;
+      } else {          // cars driving through the crossing, both ways
+        const L = GM.P * 1.5, dur = fast ? 2.2 : flow > 120 ? 6 : 4;
+        for (let j = 0; j < n; j++) {
+          const h = j % 2 === 0, back = j % 4 >= 2, lane = back ? -4 : 4;
+          const path = h ? `M${p.x + (back ? L : -L)} ${p.y + lane} H${p.x + (back ? -L : L)}` : `M${p.x + lane} ${p.y + (back ? L : -L)} V${p.y + (back ? -L : L)}`;
+          g += `<rect x="-4.5" y="-2.5" width="9" height="5" rx="1.5" fill="${col[j % 5]}"${fast ? ' stroke="#34c759" stroke-width=".8"' : ""}><animateMotion dur="${dur}s" begin="${-(j / n) * dur}s" repeatCount="indefinite" rotate="auto" path="${path}"/></rect>`;
+        }
+      }
+    }
+    return { key, svg: g };
+  }
+
+  // units on their way: drive from the nearest station along the streets to the zone; redrawn only when the set changes
+  function gmUnits(m, st) {
+    if (!m || !m.zones) return { key: "", svg: "" };
+    const ev = gmEvents(m, st), out = [];
     for (const z of ZONE_IDS) {
       const zz = m.zones[z] || {}, n = zz.dispatches || 0; if (!n) continue;
       const pri = ["fire", "fire_queued", "earthquake", "flood", "accident", "bins", "bin_full", "calls"];
       const sit = (zz.situations || []).filter(s => s.status !== "resolved" && GM_UNIT[s.kind]).sort((a, b) => pri.indexOf(a.kind) - pri.indexOf(b.kind))[0];
       const [kind, col, name] = GM_UNIT[sit ? sit.kind : "accident"];
-      const [tx, ty] = gmZoneCenter(z);
-      const st = Object.entries(GM_MARKS).filter(([, v]) => v[0] === kind).map(([id]) => { const { c, r } = gmCell(id), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B + GM.S / 2]; })
+      // where to: the event of this zone if the scenario put one there, else the middle of the zone
+      const e = ev.find(x => x.z === z && x.type !== "attack" && x.type !== "rain_storm") || ev.find(x => x.z === z);
+      const [tx, ty] = e ? [e.spot.x, e.spot.y] : gmZoneCenter(z);
+      const ex = GM.O + Math.round((tx - GM.O) / GM.P) * GM.P, ey = GM.O + Math.round((ty - GM.O) / GM.P) * GM.P;
+      const sts = Object.entries(GM_MARKS).filter(([, v]) => v[0] === kind).map(([id]) => { const { c, r } = gmCell(id), [x, y] = gmBlock(c, r); return [x + GM.B / 2, y + GM.B + GM.S / 2]; })
         .sort((a, b) => Math.hypot(a[0] - tx, a[1] - ty) - Math.hypot(b[0] - tx, b[1] - ty));
       for (let i = 0; i < Math.min(n, 3); i++) {
-        const [sx, sy] = st[i % Math.max(1, st.length)] || [tx, ty];
-        const ex = GM.O + Math.round((tx - GM.O) / GM.P) * GM.P, ey = GM.O + Math.round((ty - GM.O) / GM.P) * GM.P;
-        out.push({ z, i, d: `M${sx} ${sy} H${ex} V${ey}`, col, name });
+        const [sx, sy] = sts[i % Math.max(1, sts.length)] || [ex, ey];
+        const px = ex + (i - 1) * 16 + 10, py = ey + 12;           // park beside the spot, side by side
+        const d = `M${sx} ${sy} H${ex} V${ey} L${px} ${py}`, len = Math.abs(ex - sx) + Math.abs(ey - sy) + 20;
+        out.push({ z, i, d, col, name, kind, dur: Math.max(2.5, len / 140).toFixed(1) });
       }
     }
-    const key = out.map(u => u.z + u.i + u.col).join("|");
-    const svg = out.map((u, i) => `<g><title>${esc(u.name)} on its way to ${esc(u.z)}</title><path d="${u.d}" fill="none" stroke="${u.col}" stroke-width="2" stroke-dasharray="3 5" opacity=".7"/>
-      <g><rect x="-9" y="-5" width="18" height="10" rx="2.5" fill="${u.col}" stroke="#111" stroke-width="1"/><rect x="-2" y="-5" width="4" height="10" fill="#4aa3ff" class="gm-siren"/>
-      <animateMotion dur="7s" begin="${-i * 1.3}s" repeatCount="indefinite" rotate="auto" path="${u.d}"/></g></g>`).join("");
+    const key = out.map(u => u.z + u.i + u.col + u.d).join("|");
+    const svg = out.map(u => `<g><title>${esc(u.name)} sent to ${esc(u.z)} by the City Brain</title><path d="${u.d}" fill="none" stroke="${u.col}" stroke-width="2" stroke-dasharray="3 5" opacity=".45"/>
+      <g><rect x="-11" y="-6" width="22" height="12" rx="2.5" fill="${u.col}" stroke="#111" stroke-width="1"/>
+        ${u.kind === "fire" ? `<rect x="-7" y="-1" width="14" height="2" fill="#c9cdd3"/>` : u.kind === "hospital" ? `<path d="M-2 -4h4v3h3v2h-3v3h-4v-3h-3v-2h3z" fill="#e5484d"/>` : `<rect x="-8" y="-4" width="9" height="8" fill="#1f7f73"/>`}
+        <circle cx="7" cy="-4" r="2.4" fill="#4aa3ff" class="gm-siren"/><circle cx="7" cy="4" r="2.4" fill="#ff453a" class="gm-siren" style="animation-delay:-.25s"/>
+        <animateMotion dur="${u.dur}s" fill="freeze" rotate="auto" path="${u.d}"/></g></g>`).join("");
     return { key, svg };
   }
   function gmMount(host) {
     const W = GM.W;
     host.innerHTML = `<div id="gm-banner"></div><div class="gm-wrap"><svg class="grid-map" id="gm-svg" viewBox="0 0 ${W} ${W}" role="img" aria-label="Grid city map of the mock zones">
-        <defs><marker id="gm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text)"/></marker></defs>
-        <g id="gm-static">${gmStatic()}</g><g id="gm-live"></g><g id="gm-units"></g><g id="gm-story-l"></g></svg>
-      <div class="gm-zoom"><button type="button" data-gmz="in" aria-label="Zoom in">+</button><button type="button" data-gmz="out" aria-label="Zoom out">−</button><button type="button" data-gmz="reset" aria-label="Show the whole city">⤢</button></div></div>`;
+        <defs><radialGradient id="fx-glow"><stop offset="0" stop-color="#ff8a00" stop-opacity=".75"/><stop offset="1" stop-color="#ff3b00" stop-opacity="0"/></radialGradient>
+          ${ZONE_IDS.map(z => { const [x, y, w, h] = gmZoneBox(z); return `<clipPath id="fx-clip-${z}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath>`; }).join("")}
+          <marker id="gm-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--text)"/></marker></defs>
+        <g id="gm-static">${gmStatic()}</g><g id="gm-traffic"></g><g id="gm-fx"></g><g id="gm-live"></g><g id="gm-units"></g><g id="gm-story-l"></g></svg>
+      <div class="gm-zoom"><button type="button" data-gmz="in" aria-label="Zoom in">+</button><button type="button" data-gmz="out" aria-label="Zoom out">−</button><button type="button" data-gmz="reset" aria-label="Show the whole city">⤢</button><button type="button" data-gmz="follow" aria-label="Follow the scenario" title="Follow the scenario: zoom on its zones while it plays" aria-pressed="true">◎</button></div></div>`;
     const svg = host.querySelector("svg");
     S.gm = S.gm || { x: 0, y: 0, w: W };
     const apply = () => svg.setAttribute("viewBox", `${S.gm.x} ${S.gm.y} ${S.gm.w} ${S.gm.w}`);
@@ -1525,6 +1720,8 @@
     };
     host.querySelector(".gm-zoom").addEventListener("click", e => {
       const b = e.target.closest("[data-gmz]"); if (!b) return;
+      if (b.dataset.gmz === "follow") { S.gmFollow = S.gmFollow === false; b.setAttribute("aria-pressed", String(S.gmFollow)); S.gmFollowKey = null; if (!S.gmFollow) { S.gm = { x: 0, y: 0, w: W }; apply(); } gmUpdate(S.cb.map); return; }
+      S.gmFollow = false; host.querySelector('[data-gmz="follow"]').setAttribute("aria-pressed", "false");
       if (b.dataset.gmz === "reset") { S.gm = { x: 0, y: 0, w: W }; apply(); } else zoom(b.dataset.gmz === "in" ? 0.7 : 1 / 0.7);
     });
     let drag = null;
@@ -1534,14 +1731,35 @@
       S.gm.x = Math.min(W - S.gm.w, Math.max(0, drag.gx - (e.clientX - drag.x) * k)); S.gm.y = Math.min(W - S.gm.w, Math.max(0, drag.gy - (e.clientY - drag.y) * k)); apply();
     });
     svg.addEventListener("pointerup", () => { drag = null; });
+    S.gmApply = apply;
+    if (S.gmFollow === false) host.querySelector('[data-gmz="follow"]').setAttribute("aria-pressed", "false");
     apply();
+  }
+  // follow the scenario: while one plays, the map zooms on its zones (the zoom buttons hand control back to the user)
+  function gmFollow(st) {
+    if (S.gmFollow === false || !S.gmApply) return;
+    const r = st && st.running, on = r && (r.state === "running" || r.state === "starting") && (st.zones || []).length;
+    const key = on ? st.zones.join(",") : "all";
+    if (S.gmFollowKey === key) return;
+    S.gmFollowKey = key;
+    if (!on) { S.gm = { x: 0, y: 0, w: GM.W }; S.gmApply(); return; }
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const z of st.zones) { if (!GM_ZONES[z]) continue; const [x, y, w, h] = gmZoneBox(z); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); }
+    const w = Math.min(GM.W, Math.max(560, Math.max(x1 - x0, y1 - y0) + 70)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    S.gm = { x: Math.min(GM.W - w, Math.max(0, cx - w / 2)), y: Math.min(GM.W - w, Math.max(0, cy - w / 2)), w };
+    S.gmApply();
   }
   function gmUpdate(m) {
     const live = $("gm-live"), units = $("gm-units"); if (!live) return;
+    gmFollow(S.cb.story);
     const html = gmLive(m);
     if (live._html !== html) { live.innerHTML = html; live._html = html; }
-    const u = gmUnits(m);
+    const u = gmUnits(m, S.cb.story);
     if (units._key !== u.key) { units.innerHTML = u.svg; units._key = u.key; }
+    const fx = gmFx(m, S.cb.story), fh = $("gm-fx");
+    if (fh && fh._key !== fx.key) { fh.innerHTML = fx.svg; fh._key = fx.key; }
+    const tr = gmTraffic(m, S.cb.story), th = $("gm-traffic");
+    if (th && th._key !== tr.key) { th.innerHTML = tr.svg; th._key = tr.key; }
   }
 
   // ------------------------------------------------------------------ the running scenario on the map: its zones in
@@ -1555,7 +1773,12 @@
   function gmStoryPos(ln, pos) {
     const dev = ln.device || ((ln.commands || [])[0] || {}).device;
     if (dev && pos[dev]) return pos[dev];
-    if (ln.zone && GM_ZONES[ln.zone]) { const [cx, cy] = gmZoneCenter(ln.zone); return { x: cx, y: cy + 30 }; }
+    if (ln.zone && GM_ZONES[ln.zone]) {        // where the event is: the trigger's spot, or the sensor the step talks about
+      const st = S.cb.story || {}, step = ln.kind === "trigger" ? (st.steps || []).find(s => s.at === ln.t && s.zone_id === ln.zone) : null;
+      const txt = String(ln.text).toLowerCase();
+      const key = step ? FX_SPOT[step.type] : (Object.entries({ fire: "aq1", flood: "wl1", accident: "tc1", crash: "tc1", overload: "pl1", substation: "pl1",
+        jam: "tc1", "green wave": "tc2", earthquake: "ss1", tremor: "ss1", bin: "bn1", "air quality": "aq1", calls: "ec1", "road status": "tc1" }).find(([w]) => txt.includes(w)) || [])[1];
+      if (key) { const p = pos[`z${ln.zone.slice(-1)}-${key}`] || gmSpot(ln.zone, key); if (p) return p; } const [cx, cy] = gmZoneCenter(ln.zone); return { x: cx, y: cy + 30 }; }
     return null;
   }
   function gmStoryLayer(m, st) {
@@ -1582,13 +1805,13 @@
       const p = gmStoryPos(ln, pos); if (!p) continue;
       const k = Math.round(p.x) + ":" + Math.round(p.y), i = seen[k] = (seen[k] || 0) + 1;
       if (i > 4) continue;
-      const x = p.x + 16 + (i - 1) * 20, y = p.y - 20, col = storyCol(ln), on = hi === ln.n, last = ln === keep[keep.length - 1];
+      const x = p.x + 18 + (i - 1) * 20, y = p.y - 34, col = storyCol(ln), on = hi === ln.n, last = ln === keep[keep.length - 1];
       const label = ln.kind === "trigger" ? "⚡" : String(ln.n);
       g += `<g class="gm-badge${on ? " on" : ""}${last && live ? " last" : ""}" data-n="${ln.n}"><title>${esc(ln.n + ". " + (STORY_KIND[ln.kind] || [ln.kind])[0] + ": " + ln.text)}</title>
         ${on || (last && live) ? `<circle cx="${x}" cy="${y}" r="17" fill="none" stroke="${col}" stroke-width="3" class="gm-inc"/>` : ""}
         <circle cx="${x}" cy="${y}" r="${on ? 13 : 11}" fill="${col}" stroke="#0b1119" stroke-width="2"/>
         <text x="${x}" y="${y + 4}" text-anchor="middle" class="gm-badge-t">${label}</text></g>`;
-      if (ln.kind === "trigger" || on) {     // labels go on top, after the last badge of that spot
+      if (on) {     // the label of the step picked in the story list, on top, after the last badge of that spot
         const t = (ln.kind === "trigger" ? "TRIGGER: " : "") + ln.text, w = Math.min(330, 16 + Math.min(t.length, 52) * 6.3);
         let lx = p.x + 16 + (total[k] - 1) * 20 + 16;
         if (lx + w > GM.W - 4) lx = p.x - 14 - w;                     // near the east edge: put it on the left

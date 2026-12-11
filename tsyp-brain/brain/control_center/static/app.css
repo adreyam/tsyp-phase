@@ -837,3 +837,23 @@ pre.result {
 .gm-st-c li { color: var(--text); font-family: var(--f-mono, monospace); font-size: 11.5px; }
 .gm-st-c li span { color: var(--muted); } .gm-st-c li.ok span { color: var(--ok); } .gm-st-c li.bad span { color: var(--critical); }
 .gm-st-bg { margin-top: 8px; font-size: 11.5px; }
+
+/* events on the map */
+.grid-map .fx-t { fill: #111; font-size: 11px; font-weight: 800; }
+.grid-map .fx-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: fx-flame .5s ease-in-out infinite alternate; }
+.grid-map .fx-flicker { animation: fx-flicker 1.1s ease-in-out infinite alternate; }
+.grid-map .fx-water { animation: gm-dash .5s linear infinite; }
+.grid-map .fx-ripple { transform-box: fill-box; transform-origin: center; animation: fx-ripple 3s ease-in-out infinite; }
+.grid-map .fx-blink { animation: fx-blink .7s steps(2) infinite; }
+.grid-map .fx-spark { animation: fx-blink .35s steps(2) infinite; }
+.grid-map .fx-dust { transform-box: fill-box; transform-origin: center; animation: fx-ripple 2.4s ease-in-out infinite; }
+.grid-map .fx-drift { transform-box: fill-box; transform-origin: center; animation: fx-drift 7s ease-in-out infinite alternate; }
+.grid-map .fx-quake.strong { animation: fx-shake .18s linear infinite; }
+.grid-map .fx-glitch { animation: gm-dash .6s linear infinite, fx-blink .9s steps(2) infinite; }
+@keyframes fx-flame { from { transform: scaleY(.82) skewX(-4deg); } to { transform: scaleY(1.12) skewX(4deg); } }
+@keyframes fx-flicker { from { opacity: .55; } to { opacity: 1; } }
+@keyframes fx-ripple { 50% { transform: scale(1.08); } }
+@keyframes fx-blink { 50% { opacity: .15; } }
+@keyframes fx-drift { from { transform: translate(-10px, 0) scale(1); } to { transform: translate(14px, -8px) scale(1.12); } }
+@keyframes fx-shake { 25% { transform: translate(2px, -1px); } 75% { transform: translate(-2px, 1px); } }
+@media (prefers-reduced-motion: reduce) { .grid-map [class^="fx-"], .grid-map [class*=" fx-"] { animation: none !important; } }
